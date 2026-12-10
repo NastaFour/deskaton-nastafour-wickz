@@ -1,0 +1,143 @@
+<!doctype html>
+<!--
+  Kairos Deska Community Panel visual shell (SDK v8, network: []).
+  Implements the shared DOM contract (#kairos-empty, #kairos-active, countdown, checklist,
+  openFDA alerts, token paste, and status toast) for app.js and Dex MCP actions.js.
+-->
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kairos — Seguimiento de Medicación</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="kairos-shell">
+      <section id="kairos-empty" class="empty-view">
+        <header class="brand-header">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2" />
+              <path
+                d="M12 7.5V12L15.2 14"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">Kairos</h1>
+            <p class="brand-subtitle">Seguimiento diario de medicación familiar</p>
+          </div>
+        </header>
+
+        <div class="empty-card">
+          <p class="empty-lead">
+            Importa un plan desde la web de Kairos pegando tu código <strong>KRS1:</strong> con
+            <kbd>Ctrl+V</kbd>, cargando <code>kairos-plan.json</code> o probando el caso de
+            ejemplo.
+          </p>
+
+          <button id="btn-load-demo" type="button" class="btn btn-primary btn-full">
+            Cargar caso de ejemplo (Doña Elena)
+          </button>
+
+          <div class="field-group">
+            <label for="input-paste-token" class="field-label">Pegar código KRS1 o JSON</label>
+            <div class="token-row">
+              <input
+                id="input-paste-token"
+                type="text"
+                placeholder="KRS1:..."
+                autocomplete="off"
+                class="text-input"
+              />
+              <button id="btn-apply-token" type="button" class="btn btn-secondary">
+                Aplicar
+              </button>
+            </div>
+          </div>
+
+          <label for="input-import-file" class="file-drop">
+            <span>Importar archivo <strong>kairos-plan.json</strong></span>
+            <input
+              id="input-import-file"
+              type="file"
+              accept="application/json,.json"
+              class="sr-only"
+            />
+          </label>
+        </div>
+
+        <p class="clinical-footnote">
+          Kairos organiza horarios e información pública openFDA como apoyo familiar. No sustituye
+          valoración médica ni indica modificar dosis.
+        </p>
+      </section>
+
+      <section id="kairos-active" class="active-view" hidden>
+        <header class="patient-bar">
+          <div class="patient-meta">
+            <div class="patient-title-row">
+              <h1 id="patient-name" class="patient-name">Paciente</h1>
+              <span id="alert-badge" class="alert-badge" hidden>0 alertas</span>
+            </div>
+            <p id="patient-allergies" class="patient-allergies">Alergias: Ninguna</p>
+          </div>
+          <button
+            id="btn-reset-plan"
+            type="button"
+            class="btn btn-ghost btn-compact"
+            title="Cambiar o limpiar plan activo"
+          >
+            Cambiar
+          </button>
+        </header>
+
+        <section class="hero-dose-card" aria-label="Próxima toma">
+          <div class="hero-top">
+            <span id="next-block-label" class="block-pill">Próxima toma</span>
+            <span id="next-dose-time" class="dose-time">--:--</span>
+          </div>
+
+          <div id="countdown-value" class="countdown-value">--</div>
+
+          <div id="next-dose-meds" class="next-dose-meds"></div>
+
+          <button id="btn-mark-taken" type="button" class="btn btn-primary btn-full">
+            Marcar toma completada
+          </button>
+        </section>
+
+        <section class="section-card">
+          <div class="section-header">
+            <h2 class="section-title">Horario de hoy</h2>
+            <span id="today-progress" class="progress-pill">0 de 0</span>
+          </div>
+          <div id="schedule-list" class="schedule-list"></div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-header">
+            <h2 class="section-title">Preguntar al médico (openFDA)</h2>
+          </div>
+          <div id="alerts-list" class="alerts-list"></div>
+        </section>
+
+        <p class="clinical-footnote">
+          Apoyo familiar basado en etiquetas públicas openFDA. No sustituye valoración médica ni
+          indica suspender dosis.
+        </p>
+      </section>
+
+      <div id="status-toast" class="status-toast" role="status" aria-live="polite" hidden></div>
+    </main>
+
+    <script src="/__deska/sdk.js"></script>
+    <script src="./core.bundle.js"></script>
+    <script src="./app.js"></script>
+    <script src="./actions.js"></script>
+  </body>
+</html>

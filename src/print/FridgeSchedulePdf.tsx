@@ -1,0 +1,501 @@
+/**
+ * PDF 1 — Horario de Refrigerador (US Letter Landscape, 792 x 612 pt).
+ * Uses Braille Institute Atkinson Hyperlegible (KairosSans), pure SVG icons,
+ * 18-20 pt medication typography (auto step-down to 16 pt when >6 meds),
+ * and 18x18 pt weekly checkboxes designed for >=7:1 contrast in B&W print at 1 m.
+ */
+import {
+  Circle,
+  Document,
+  Font,
+  Line,
+  Page,
+  Path,
+  Rect,
+  StyleSheet,
+  Svg,
+  Text,
+  View,
+} from "@react-pdf/renderer";
+import {
+  BLOCK_LABELS,
+  CLINICAL_DISCLAIMER,
+  type AlertSeverity,
+  type CarePlan,
+  type DoseBlock,
+} from "@/public";
+
+let fontsInitialized = false;
+
+function ensurePdfFonts(): void {
+  if (fontsInitialized) return;
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  Font.register({
+    family: "KairosSans",
+    fonts: [
+      { src: `${origin}/fonts/KairosSans-Regular.ttf`, fontWeight: 400 },
+      { src: `${origin}/fonts/KairosSans-Bold.ttf`, fontWeight: 700 },
+    ],
+  });
+  Font.registerHyphenationCallback((word) => [word]);
+  fontsInitialized = true;
+}
+
+const WEEK_DAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"] as const;
+
+const SEVERITY_ORDER: Record<AlertSeverity, number> = {
+  alta: 0,
+  moderada: 1,
+  informativa: 2,
+};
+
+const BLOCK_PRINT_ACCENT: Record<DoseBlock, string> = {
+  manana: "#9A5B0A",
+  mediodia: "#A1421F",
+  tarde: "#1F4E8C",
+  noche: "#4F2B6B",
+};
+
+function PdfBlockIcon({ block }: { block: DoseBlock }) {
+  const stroke = "#111111";
+  switch (block) {
+    case "manana":
+      return (
+        <Svg width={18} height={18} viewBox="0 0 24 24">
+          <Line x1="3" y1="17" x2="21" y2="17" stroke={stroke} strokeWidth={2.2} />
+          <Path d="M7 17 A5 5 0 0 1 17 17" stroke={stroke} strokeWidth={2.2} fill="none" />
+          <Line x1="12" y1="5" x2="12" y2="8.5" stroke={stroke} strokeWidth={2.2} />
+          <Line x1="5.6" y1="9.6" x2="7.8" y2="11.8" stroke={stroke} strokeWidth={2.2} />
+          <Line x1="18.4" y1="9.6" x2="16.2" y2="11.8" stroke={stroke} strokeWidth={2.2} />
+        </Svg>
+      );
+    case "mediodia":
+      return (
+        <Svg width={18} height={18} viewBox="0 0 24 24">
+          <Circle cx="12" cy="12" r="4.5" stroke={stroke} strokeWidth={2.2} fill="none" />
+          <Line x1="12" y1="2.5" x2="12" y2="5.2" stroke={stroke} strokeWidth={2.2} />
+          <Line x1="12" y1="18.8" x2="12" y2="21.5" stroke={stroke} strokeWidth={2.2} />
+          <Line x1="2.5" y1="12" x2="5.2" y2="12" stroke={stroke} strokeWidth={2.2} />
+          <Line x1="18.8" y1="12" x2="21.5" y2="12" stroke={stroke} strokeWidth={2.2} />
+        </Svg>
+      );
+    case "tarde":
+      return (
+        <Svg width={18} height={18} viewBox="0 0 24 24">
+          <Line x1="3" y1="17.5" x2="21" y2="17.5" stroke={stroke} strokeWidth={2.2} />
+          <Path d="M7.5 14 A4.5 4.5 0 0 1 16.5 14" stroke={stroke} strokeWidth={2.2} fill="none" />
+          <Line x1="8" y1="21" x2="16" y2="21" stroke={stroke} strokeWidth={2.2} />
+        </Svg>
+      );
+    case "noche":
+      return (
+        <Svg width={18} height={18} viewBox="0 0 24 24">
+          <Path
+            d="M19.5 14.5 A7.5 7.5 0 0 1 9.5 4.5 A7.5 7.5 0 1 0 19.5 14.5 Z"
+            stroke={stroke}
+            strokeWidth={2.2}
+            fill="none"
+          />
+        </Svg>
+      );
+  }
+}
+
+function PdfKairosMark() {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 36 36">
+      <Rect x="2" y="2" width="32" height="32" rx="8" stroke="#111111" strokeWidth={2.2} fill="none" />
+      <Circle cx="18" cy="18" r="10.5" stroke="#111111" strokeWidth={2.2} fill="none" />
+      <Path d="M18 12 V18 L22.5 20.8" stroke="#111111" strokeWidth={2.2} fill="none" />
+    </Svg>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: {
+    fontFamily: "KairosSans",
+    backgroundColor: "#FFFFFF",
+    color: "#111111",
+    paddingTop: 20,
+    paddingBottom: 18,
+    paddingHorizontal: 22,
+    flexDirection: "column",
+    justifyContent: "space-between",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "stretch",
+    borderBottomWidth: 2,
+    borderBottomColor: "#111111",
+    paddingBottom: 10,
+    marginBottom: 8,
+  },
+  patientCol: {
+    flexDirection: "column",
+    flexGrow: 1,
+    paddingRight: 12,
+  },
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 3,
+  },
+  brandLabel: {
+    fontSize: 9.5,
+    fontWeight: 700,
+    letterSpacing: 1.1,
+    color: "#222222",
+  },
+  patientName: {
+    fontSize: 21,
+    fontWeight: 700,
+    color: "#000000",
+  },
+  allergyStrip: {
+    marginTop: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderWidth: 1.5,
+    borderColor: "#111111",
+    backgroundColor: "#F4F4F4",
+    alignSelf: "flex-start",
+  },
+  allergyText: {
+    fontSize: 10.5,
+    fontWeight: 700,
+    color: "#000000",
+  },
+  emergencyBox: {
+    width: 226,
+    borderWidth: 1.8,
+    borderColor: "#111111",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+  },
+  emergencyTitle: {
+    fontSize: 8.5,
+    fontWeight: 700,
+    letterSpacing: 0.8,
+    color: "#222222",
+    marginBottom: 2,
+  },
+  emergencyName: {
+    fontSize: 11,
+    fontWeight: 700,
+    color: "#000000",
+  },
+  emergencyPhone: {
+    fontSize: 14,
+    fontWeight: 700,
+    color: "#000000",
+    marginTop: 2,
+  },
+  tableHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#EFEFEF",
+    borderWidth: 1.2,
+    borderColor: "#111111",
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  colTimeHeader: {
+    width: 128,
+    fontSize: 9.5,
+    fontWeight: 700,
+  },
+  colMedHeader: {
+    flexGrow: 1,
+    fontSize: 9.5,
+    fontWeight: 700,
+  },
+  colDaysHeader: {
+    width: 170,
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  dayLabel: {
+    width: 18,
+    textAlign: "center",
+    fontSize: 9,
+    fontWeight: 700,
+  },
+  rowsWrap: {
+    flexGrow: 1,
+  },
+  doseRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderLeftWidth: 5,
+    borderRightWidth: 1.2,
+    borderBottomWidth: 1.2,
+    borderRightColor: "#111111",
+    borderBottomColor: "#111111",
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+  },
+  colTime: {
+    width: 124,
+    paddingRight: 6,
+  },
+  blockRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 2,
+  },
+  blockText: {
+    fontSize: 10.5,
+    fontWeight: 700,
+    color: "#111111",
+  },
+  colMeds: {
+    flexGrow: 1,
+    flexShrink: 1,
+    paddingRight: 10,
+  },
+  medItem: {
+    marginBottom: 3,
+  },
+  medInstruction: {
+    fontSize: 10.5,
+    color: "#222222",
+    marginTop: 1,
+  },
+  colCheckboxes: {
+    width: 170,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderWidth: 1.5,
+    borderColor: "#111111",
+    backgroundColor: "#FFFFFF",
+  },
+  prnBox: {
+    marginTop: 6,
+    borderWidth: 1.2,
+    borderStyle: "dashed",
+    borderColor: "#111111",
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  prnTitle: {
+    fontSize: 9.5,
+    fontWeight: 700,
+    marginBottom: 2,
+  },
+  prnLine: {
+    fontSize: 10,
+    color: "#111111",
+  },
+  bottomSection: {
+    marginTop: 8,
+  },
+  alertsBox: {
+    borderWidth: 1.6,
+    borderColor: "#111111",
+    borderLeftWidth: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginBottom: 6,
+    backgroundColor: "#F9F9F9",
+  },
+  alertsHeading: {
+    fontSize: 10.5,
+    fontWeight: 700,
+    marginBottom: 3,
+    color: "#000000",
+  },
+  alertItem: {
+    fontSize: 9.5,
+    lineHeight: 1.3,
+    marginBottom: 2,
+    color: "#111111",
+  },
+  disclaimerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    borderTopWidth: 0.8,
+    borderTopColor: "#555555",
+    paddingTop: 4,
+  },
+  disclaimerText: {
+    fontSize: 7.8,
+    color: "#222222",
+    flexGrow: 1,
+    paddingRight: 10,
+  },
+  dateText: {
+    fontSize: 7.8,
+    fontWeight: 700,
+    color: "#222222",
+  },
+});
+
+export function buildFridgeScheduleDocument(plan: CarePlan) {
+  return FridgeSchedulePdf({ plan });
+}
+
+export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
+  ensurePdfFonts();
+
+  const compact = plan.medications.length > 6 || plan.schedule.length > 5;
+  const primaryFontSize = compact ? 16 : 19;
+  const timeFontSize = compact ? 16 : 20;
+
+  const topAlerts = [...plan.interactions]
+    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+    .slice(0, 3);
+
+  const formattedDate = new Intl.DateTimeFormat("es-MX", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(plan.generatedAt));
+
+  const allergiesLabel =
+    plan.patient.allergies.length > 0
+      ? plan.patient.allergies.join(", ")
+      : "Ninguna reportada";
+
+  return (
+    <Document
+      title={`Kairos — Horario de Refrigerador (${plan.patient.name})`}
+      author="Kairos"
+      subject="Horario diario de medicación familiar"
+    >
+      <Page size="LETTER" orientation="landscape" style={styles.page}>
+        <View>
+          <View style={styles.header}>
+            <View style={styles.patientCol}>
+              <View style={styles.brandRow}>
+                <PdfKairosMark />
+                <Text style={styles.brandLabel}>KAIROS · HORARIO DIARIO DE MEDICACIÓN</Text>
+              </View>
+              <Text style={styles.patientName}>{plan.patient.name}</Text>
+              <View style={styles.allergyStrip}>
+                <Text style={styles.allergyText}>ALERGIAS: {allergiesLabel}</Text>
+              </View>
+            </View>
+
+            <View style={styles.emergencyBox}>
+              <Text style={styles.emergencyTitle}>CONTACTO DE EMERGENCIA</Text>
+              <Text style={styles.emergencyName}>
+                {plan.patient.emergencyContact.name} ({plan.patient.emergencyContact.relation})
+              </Text>
+              <Text style={styles.emergencyPhone}>{plan.patient.emergencyContact.phone}</Text>
+            </View>
+          </View>
+
+          <View style={styles.tableHeader}>
+            <Text style={styles.colTimeHeader}>HORARIO Y BLOQUE</Text>
+            <Text style={styles.colMedHeader}>MEDICAMENTOS E INDICACIONES</Text>
+            <View style={styles.colDaysHeader}>
+              {WEEK_DAYS.map((day) => (
+                <Text key={day} style={styles.dayLabel}>
+                  {day}
+                </Text>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.rowsWrap}>
+            {plan.schedule.map((dose) => (
+              <View
+                key={dose.id}
+                wrap={false}
+                style={[
+                  styles.doseRow,
+                  { borderLeftColor: BLOCK_PRINT_ACCENT[dose.block] },
+                ]}
+              >
+                <View style={styles.colTime}>
+                  <View style={styles.blockRow}>
+                    <PdfBlockIcon block={dose.block} />
+                    <Text style={styles.blockText}>{BLOCK_LABELS[dose.block].toUpperCase()}</Text>
+                  </View>
+                  <Text style={{ fontSize: timeFontSize, fontWeight: 700, color: "#000000" }}>
+                    {dose.time}
+                  </Text>
+                </View>
+
+                <View style={styles.colMeds}>
+                  {dose.medications.map((med, idx) => (
+                    <View
+                      key={`${dose.id}-${med.medicationId}-${idx}`}
+                      style={idx < dose.medications.length - 1 ? styles.medItem : undefined}
+                    >
+                      <Text
+                        style={{
+                          fontSize: primaryFontSize,
+                          fontWeight: 700,
+                          color: "#000000",
+                          lineHeight: 1.15,
+                        }}
+                      >
+                        {med.name} · {med.dosage}
+                      </Text>
+                      <Text style={styles.medInstruction}>{med.instruction}</Text>
+                    </View>
+                  ))}
+                </View>
+
+                <View style={styles.colCheckboxes}>
+                  {WEEK_DAYS.map((day) => (
+                    <View key={`${dose.id}-${day}`} style={styles.checkbox} />
+                  ))}
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {plan.prnMedications && plan.prnMedications.length > 0 && (
+            <View style={styles.prnBox}>
+              <Text style={styles.prnTitle}>SOLO SEGÚN NECESIDAD (SIN HORARIO FIJO)</Text>
+              {plan.prnMedications.map((med) => (
+                <Text key={med.id} style={styles.prnLine}>
+                  • {med.brandName} ({med.dosage}){med.notes ? ` — ${med.notes}` : ""}
+                </Text>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.bottomSection}>
+          <View style={styles.alertsBox}>
+            <Text style={styles.alertsHeading}>
+              PREGUNTAR AL MÉDICO (VERIFICADO EN ETIQUETAS OPENFDA):
+            </Text>
+            {topAlerts.length > 0 ? (
+              topAlerts.map((alert) => (
+                <Text key={alert.id} style={styles.alertItem}>
+                  [{alert.severity.toUpperCase()}] {alert.drugsInvolved[0]} + {alert.drugsInvolved[1]}:{" "}
+                  {alert.summaryForDoctor}
+                </Text>
+              ))
+            ) : (
+              <Text style={styles.alertItem}>
+                No se encontraron alertas de interacción entre estos medicamentos en las etiquetas openFDA consultadas. Confirme siempre cualquier cambio con su médico.
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.disclaimerRow}>
+            <Text style={styles.disclaimerText}>
+              {plan.disclaimer || CLINICAL_DISCLAIMER}
+            </Text>
+            <Text style={styles.dateText}>Actualizado: {formattedDate}</Text>
+          </View>
+        </View>
+      </Page>
+    </Document>
+  );
+}

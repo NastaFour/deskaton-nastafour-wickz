@@ -1,0 +1,404 @@
+/*
+ * Kairos Deska Community Panel styles (380x500 native workspace widget).
+ * Strictly inherits native --deska-* CSS tokens for automatic light and dark theming.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden],
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--deska-bg);
+  color: var(--deska-text);
+  font-family: var(--deska-font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.kairos-shell {
+  position: relative;
+  min-height: 100vh;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.empty-view,
+.active-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brand-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--deska-radius);
+  background: color-mix(in oklch, var(--deska-accent) 16%, var(--deska-surface));
+  color: var(--deska-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-mark svg {
+  width: 20px;
+  height: 20px;
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.brand-subtitle {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--deska-text-secondary);
+}
+
+.empty-card,
+.hero-dose-card,
+.section-card {
+  background: var(--deska-surface);
+  border: 1px solid var(--deska-border);
+  border-radius: var(--deska-radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty-lead {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--deska-text-secondary);
+}
+
+.empty-lead kbd,
+.empty-lead code {
+  font-family: var(--deska-font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: var(--deska-radius-small);
+  background: var(--deska-surface-raised);
+  border: 1px solid var(--deska-border);
+  color: var(--deska-text);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--deska-text-secondary);
+}
+
+.token-row {
+  display: flex;
+  gap: 6px;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--deska-radius-small);
+  border: 1px solid var(--deska-border);
+  background: var(--deska-bg);
+  color: var(--deska-text);
+  font-family: var(--deska-font-mono);
+  font-size: 12px;
+}
+
+.text-input:focus-visible,
+.btn:focus-visible,
+.file-drop:focus-within {
+  outline: 2px solid var(--deska-focus);
+  outline-offset: 1px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--deska-radius-small);
+  border: 1px solid transparent;
+  font-family: var(--deska-font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.btn-compact {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.btn-primary {
+  background: var(--deska-accent);
+  color: var(--deska-on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-secondary {
+  background: var(--deska-surface-raised);
+  border-color: var(--deska-border);
+  color: var(--deska-text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--deska-bg);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--deska-border);
+  color: var(--deska-text-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--deska-text);
+  background: var(--deska-surface-raised);
+}
+
+.file-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border-radius: var(--deska-radius-small);
+  border: 1px dashed var(--deska-border);
+  background: var(--deska-surface-raised);
+  color: var(--deska-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.file-drop:hover {
+  border-color: var(--deska-accent);
+  color: var(--deska-text);
+}
+
+.patient-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.patient-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.patient-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.patient-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--deska-text);
+}
+
+.patient-allergies {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--deska-text-secondary);
+}
+
+.alert-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: color-mix(in oklch, var(--deska-danger) 18%, var(--deska-surface));
+  color: var(--deska-danger);
+  border: 1px solid color-mix(in oklch, var(--deska-danger) 40%, transparent);
+}
+
+.hero-dose-card {
+  background: var(--deska-surface-raised);
+  border-color: color-mix(in oklch, var(--deska-accent) 40%, var(--deska-border));
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.block-pill,
+.progress-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in oklch, var(--deska-accent) 16%, var(--deska-surface));
+  color: var(--deska-accent);
+}
+
+.dose-time {
+  font-family: var(--deska-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--deska-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown-value {
+  font-family: var(--deska-font-mono);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--deska-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.next-dose-meds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--deska-text);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--deska-text);
+}
+
+.schedule-list,
+.alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dose-row,
+.schedule-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--deska-radius-small);
+  border: 1px solid var(--deska-border);
+  background: var(--deska-bg);
+}
+
+.dose-row.is-taken,
+.schedule-item.is-taken {
+  opacity: 0.65;
+}
+
+.alert-item,
+.alert-card {
+  padding: 8px 10px;
+  border-radius: var(--deska-radius-small);
+  border: 1px solid color-mix(in oklch, var(--deska-danger) 35%, var(--deska-border));
+  background: color-mix(in oklch, var(--deska-danger) 10%, var(--deska-bg));
+  font-size: 12px;
+  color: var(--deska-text);
+}
+
+.clinical-footnote {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--deska-text-secondary);
+}
+
+.status-toast {
+  position: sticky;
+  bottom: 8px;
+  padding: 8px 12px;
+  border-radius: var(--deska-radius-small);
+  background: var(--deska-surface-raised);
+  border: 1px solid var(--deska-accent);
+  color: var(--deska-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

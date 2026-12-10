@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "kairos-med-tracker",
+  "name": "Kairos",
+  "version": "0.1.0",
+  "description": "Seguimiento diario de medicación familiar con cuenta regresiva y verificación openFDA para Dex.",
+  "author": "NastaFour & xWickz",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "sdk": 8,
+  "permissions": ["agent", "notify"],
+  "network": [],
+  "contributes": {
+    "panel": {
+      "entry": "index.html",
+      "scope": "workspace",
+      "size": {
+        "width": 380,
+        "height": 500
+      }
+    }
+  },
+  "agent": {
+    "summary": "Tracks an active family medication care plan, live countdown to the next dose, daily adherence state, and checks drug interactions against verified openFDA labels.",
+    "actions": [
+      {
+        "name": "check_drug_interactions",
+        "description": "Checks drug interactions against verified openFDA labels (including pharmacologic class matches like NSAID + ARB). When include_active_plan is true (default), merges the queried drugs with the active patient's medication list.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "medications": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 15,
+              "items": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "include_active_plan": {
+              "type": "boolean"
+            }
+          },
+          "required": ["medications"]
+        }
+      },
+      {
+        "name": "get_next_dose",
+        "description": "Returns the next pending scheduled dose, minutes remaining, medication list, food instructions, and active openFDA alert count for the current care plan.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "patient_id": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        }
+      },
+      {
+        "name": "mark_dose_taken",
+        "description": "Marks a scheduled dose as taken for today in deska.storage and returns updated daily adherence status and the next upcoming dose.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "dose_id": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "required": ["dose_id"]
+        }
+      }
+    ]
+  }
+}
