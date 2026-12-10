@@ -1,0 +1,165 @@
+/**
+ * Unit tests for deterministic scheduling rules, PRN separation, logical 05:00 sorting,
+ * fasting consolidation safety, and getNextDose midnight rollover.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  DEMO_MEDICATIONS,
+  DEMO_PATIENT,
+  buildDemoCarePlan,
+  buildSchedule,
+  getNextDose,
+} from "@/core";
+import type { MedicationItem } from "@/public";
+
+describe("buildSchedule", () => {
+  it("generates Doña Elena's exact deterministic 4-slot schedule", () => {
+    const { schedule, prnMedications } = buildSchedule(DEMO_MEDICATIONS, DEMO_PATIENT.mealSchedule);
+
+    expect(prnMedications).toHaveLength(0);
+    expect(schedule.map((d) => ({ id: d.id, time: d.time, block: d.block }))).toEqual([
+      { id: "dose-manana-0715", time: "07:15", block: "manana" },
+      { id: "dose-manana-0800", time: "08:00", block: "manana" },
+      { id: "dose-mediodia-1400", time: "14:00", block: "mediodia" },
+      { id: "dose-noche-2000", time: "20:00", block: "noche" },
+    ]);
+
+    expect(schedule[0]?.medications.map((m) => m.name)).toEqual(["Omeprazol"]);
+    expect(schedule[1]?.medications.map((m) => m.name).sort()).toEqual([
+      "Ibuprofeno",
+      "Losartán",
+      "Metformina",
+    ]);
+    expect(schedule[2]?.medications.map((m) => m.name)).toEqual(["Ibuprofeno"]);
+    expect(schedule[3]?.medications.map((m) => m.name).sort()).toEqual([
+      "Ibuprofeno",
+      "Metformina",
+    ]);
+  });
+
+  it("places PRN medications (timesPerDay === 0) into prnMedications without error", () => {
+    const prnMed: MedicationItem = {
+      id: "med-acetaminophen-500mg",
+      brandName: "Paracetamol",
+      activeIngredientEs: "Paracetamol",
+      activeIngredientEn: "acetaminophen",
+      dosage: "500 mg",
+      frequencyHours: null,
+      timesPerDay: 0,
+      intakeCondition: "indistinto",
+    };
+
+    const { schedule, prnMedications } = buildSchedule([prnMed], DEMO_PATIENT.mealSchedule);
+    expect(schedule).toHaveLength(0);
+    expect(prnMedications).toHaveLength(1);
+    expect(prnMedications[0]?.id).toBe("med-acetaminophen-500mg");
+  });
+
+  it("never consolidates ayunas with con_alimentos even within 15 minutes", () => {
+    const meds: MedicationItem[] = [
+      {
+        id: "med-levothyroxine-50mcg",
+        brandName: "Levotiroxina",
+        activeIngredientEs: "Levotiroxina",
+        activeIngredientEn: "levothyroxine",
+        dosage: "50 mcg",
+        frequencyHours: 24,
+        timesPerDay: 1,
+        intakeCondition: "ayunas",
+      },
+      {
+        id: "med-metformin-850mg",
+        brandName: "Metformina",
+        activeIngredientEs: "Metformina",
+        activeIngredientEn: "metformin",
+        dosage: "850 mg",
+        frequencyHours: 24,
+        timesPerDay: 1,
+        intakeCondition: "con_alimentos",
+      },
+    ];
+
+    const { schedule } = buildSchedule(meds, {
+      breakfast: "08:00",
+      lunch: "14:00",
+      dinner: "20:00",
+      bedtime: "22:00",
+    });
+
+    expect(schedule).toHaveLength(2);
+    expect(schedule[0]?.time).toBe("07:15");
+    expect(schedule[1]?.time).toBe("08:00");
+  });
+
+  it("sorts late-night doses (00:30) after 22:00 under 05:00 logical day ordering", () => {
+    const meds: MedicationItem[] = [
+      {
+        id: "med-losartan-50mg",
+        brandName: "Losartán",
+        activeIngredientEs: "Losartán",
+        activeIngredientEn: "losartan",
+        dosage: "50 mg",
+        frequencyHours: 24,
+        timesPerDay: 1,
+        intakeCondition: "indistinto",
+      },
+      {
+        id: "med-simvastatin-20mg",
+        brandName: "Simvastatina",
+        activeIngredientEs: "Simvastatina",
+        activeIngredientEn: "simvastatin",
+        dosage: "20 mg",
+        frequencyHours: 24,
+        timesPerDay: 1,
+        intakeCondition: "antes_de_dormir",
+      },
+    ];
+
+    const { schedule } = buildSchedule(meds, {
+      breakfast: "08:00",
+      lunch: "14:00",
+      dinner: "21:00",
+      bedtime: "00:45",
+    });
+
+    expect(schedule.map((s) => s.time)).toEqual(["08:00", "00:30"]);
+    expect(schedule[1]?.block).toBe("noche");
+  });
+});
+
+describe("getNextDose", () => {
+  it("advances to the next untaken dose and rolls over cleanly across midnight", () => {
+    const plan = buildDemoCarePlan();
+
+    const midMorning = getNextDose(
+      plan,
+      { "dose-manana-0715": "2026-12-10T07:16:00Z" },
+      new Date(2026, 11, 10, 7, 30, 0),
+    );
+    expect(midMorning.nextDose?.id).toBe("dose-manana-0800");
+    expect(midMorning.minutesUntil).toBe(30);
+    expect(midMorning.isTomorrow).toBe(false);
+    expect(midMorning.completedToday).toBe(1);
+    expect(midMorning.totalToday).toBe(4);
+
+    const lateNightRollover = getNextDose(
+      plan,
+      {
+        "dose-manana-0715": "2026-12-10T07:16:00Z",
+        "dose-manana-0800": "2026-12-10T08:02:00Z",
+        "dose-mediodia-1400": "2026-12-10T14:05:00Z",
+        "dose-noche-2000": "2026-12-10T20:01:00Z",
+      },
+      new Date(2026, 11, 10, 23, 0, 0),
+    );
+    expect(lateNightRollover.nextDose?.id).toBe("dose-manana-0715");
+    expect(lateNightRollover.isTomorrow).toBe(true);
+    expect(lateNightRollover.minutesUntil).toBe(495); // 8h 15m from 23:00 to 07:15
+    expect(lateNightRollover.completedToday).toBe(4);
+
+    const afterMidnight = getNextDose(plan, {}, new Date(2026, 11, 11, 1, 0, 0));
+    expect(afterMidnight.nextDose?.id).toBe("dose-manana-0715");
+    expect(afterMidnight.isTomorrow).toBe(true);
+    expect(afterMidnight.minutesUntil).toBe(375); // 6h 15m from 01:00 to 07:15
+  });
+});
