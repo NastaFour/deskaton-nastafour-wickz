@@ -11,3 +11,14 @@
 .opencode/skills/
 .skills-install/
 # <<< skillsGV install <<<
+
+# Kairos / Next.js
+node_modules/
+.next/
+out/
+.env.local
+.env.*.local
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+

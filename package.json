@@ -1,0 +1,40 @@
+{
+  "name": "kairos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live-fda": "cross-env LIVE_FDA=1 vitest run test/openfda.test.ts",
+    "harvest:fda": "tsx scripts/harvest-fda.ts",
+    "build:panel": "esbuild src/core/panel-bridge.ts --bundle --format=iife --global-name=KairosCore --platform=browser --target=es2022 --outfile=panels/kairos/core.bundle.js",
+    "check:panel": "tsx scripts/check-panel.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^1.35.0",
+    "@react-pdf/renderer": "^4.9.2",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.8",
+    "@types/node": "^22.15.29",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "cross-env": "^7.0.3",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.1.8",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.2"
+  }
+}
