@@ -1,7 +1,6 @@
 /**
- * Server-only multimodal OCR extractor powered by Gemini 2.5 Flash (@google/genai).
- * Uses Zod v4 native z.toJSONSchema() (stripping $schema), SHA-256 demo photo cache,
- * 20s timeout, deterministic deduplication, and strict zero-PHI logging.
+ * Extracts medicines from fictional materials. Only exact demo photo hashes use the cache.
+ * All provider calls require affirmative consent; extraction errors never substitute fixtures.
  */
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -21,8 +20,33 @@ import {
   type ExtractResponse,
   type MedicationItem,
 } from "@/public";
+import { getGeminiModel } from "./gemini-client";
 
 const OCR_TIMEOUT_MS = 20_000;
+
+const OCR_ERRORS = {
+  OCR_NOT_CONFIGURED: {
+    status: 503, message: "La lectura de fotografías no está configurada. Puedes usar el caso de ejemplo.",
+  },
+  OCR_CONSENT_REQUIRED: {
+    status: 422, message: "Confirma que las imágenes son ficticias y que autorizas su envío a Gemini.",
+  },
+  OCR_UNREADABLE: {
+    status: 422, message: "No se pudieron leer los medicamentos. Prueba con una imagen ficticia más clara.",
+  },
+  OCR_UNAVAILABLE: {
+    status: 503, message: "El servicio de lectura no está disponible. Inténtalo de nuevo más tarde.",
+  },
+} as const;
+
+export class OcrError extends Error {
+  readonly status: number;
+
+  constructor(readonly code: keyof typeof OCR_ERRORS) {
+    super(OCR_ERRORS[code].message);
+    this.status = OCR_ERRORS[code].status;
+  }
+}
 
 const OcrExtractedMedSchema = z.object({
   brandName: z.string().min(1).max(120),
@@ -155,28 +179,17 @@ export async function extractMedicationsFromImages(
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const { medications, deduplicatedCount } = deduplicateMedications(
-      DEMO_MEDICATIONS.map((m) => ({ ...m })),
-    );
-    return {
-      medications,
-      deduplicatedCount,
-      ocrMode: "demo_fallback",
-      warnings: [
-        "GEMINI_API_KEY no configurada en el servidor: se cargó el conjunto de demostración verificable.",
-      ],
-    };
-  }
+  if (!apiKey) throw new OcrError("OCR_NOT_CONFIGURED");
+  if (request.fictionalMaterialsConsent !== true) throw new OcrError("OCR_CONSENT_REQUIRED");
 
   const ai = new GoogleGenAI({ apiKey });
   const prompt = [
-    "Eres un extractor estructurado de cajas de medicamentos y recetas médicas en español.",
+    "Transcribe únicamente cajas y recetas ficticias de demostración en español. No es una consulta clínica.",
     "Analiza las imágenes adjuntas y devuelve SOLO JSON válido siguiendo exactamente el esquema.",
     "Reglas estrictas:",
     "1. Extrae nombre comercial (brandName), principio activo en español (activeIngredientEs), principio activo INN/USAN en inglés en minúsculas (activeIngredientEn), dosis (dosage, ej. '50 mg'), frequencyHours (o null), timesPerDay (0 si es PRN / según necesidad, 1..6 si es diario), intakeCondition ('ayunas' | 'con_alimentos' | 'antes_de_dormir' | 'indistinto'), durationDays (o null), notes y confidence (0..1).",
     "2. Si una letra manuscrita es dudosa o borrosa, asigna confidence < 0.75 y anota qué debe confirmar el cuidador en notes.",
-    "3. Nunca inventes medicamentos ni dosis no visibles. Si una imagen no es legible, agrégalo a warnings.",
+    "3. Nunca inventes medicamentos ni dosis no visibles. Si una imagen no es legible, agrégalo a warnings. Si no hay medicamentos legibles en todo el lote, devuelve medications: [] e indícalo en warnings.",
     "4. Prohibido emitir diagnósticos o recomendar cambiar/suspender tratamientos.",
   ].join("\n");
 
@@ -192,7 +205,7 @@ export async function extractMedicationsFromImages(
 
   const response = await withTimeout(
     ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: getGeminiModel(),
       contents: [{ role: "user", parts }],
       config: {
         temperature: 0.1,
@@ -204,12 +217,12 @@ export async function extractMedicationsFromImages(
     "Gemini OCR",
   );
 
-  const rawText = response.text?.trim();
-  if (!rawText) {
-    throw new Error("El servicio de lectura visual no devolvió datos legibles.");
+  let parsed: z.infer<typeof OcrModelResponseSchema>;
+  try {
+    parsed = OcrModelResponseSchema.parse(JSON.parse(response.text ?? ""));
+  } catch {
+    throw new OcrError("OCR_UNREADABLE");
   }
-
-  const parsed = OcrModelResponseSchema.parse(JSON.parse(rawText));
 
   const mapped: MedicationItem[] = parsed.medications.map((item) => {
     const normalizedEn =

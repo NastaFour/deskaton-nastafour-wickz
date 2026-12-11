@@ -36,6 +36,7 @@ export interface IntakeDraft {
   emergencyContact: EmergencyContact;
   mealSchedule: MealSchedule;
   photos: PreparedPhoto[];
+  fictionalMaterialsConsent: boolean;
 }
 
 interface IntakeFormProps {
@@ -63,11 +64,13 @@ export function IntakeForm({
   );
   const [mealSchedule, setMealSchedule] = useState<MealSchedule>(initialDraft.mealSchedule);
   const [photos, setPhotos] = useState<PreparedPhoto[]>(initialDraft.photos);
+  const [fictionalMaterialsConsent, setFictionalMaterialsConsent] = useState(false);
+  const hasUploads = photos.some((photo) => !photo.isDemo);
+  const demoLoaded = photos.length > 0 && !hasUploads;
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isPreparingPhotos, setIsPreparingPhotos] = useState(false);
-  const [demoLoaded, setDemoLoaded] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -109,7 +112,7 @@ export function IntakeForm({
     try {
       const compressed = await Promise.all(validFiles.map((f) => compressUploadedPhoto(f)));
       setPhotos((prev) => [...prev, ...compressed].slice(0, MAX_PHOTOS));
-      setDemoLoaded(false);
+      setFictionalMaterialsConsent(false);
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : "No se pudieron preparar las fotografías."
@@ -145,7 +148,7 @@ export function IntakeForm({
       setEmergencyContact({ ...DEMO_PATIENT.emergencyContact });
       setMealSchedule({ ...DEMO_PATIENT.mealSchedule });
       setPhotos(demoPhotos);
-      setDemoLoaded(true);
+      setFictionalMaterialsConsent(false);
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : "No se pudieron cargar las fotos de ejemplo."
@@ -171,6 +174,10 @@ export function IntakeForm({
       setFormError("Sube al menos una fotografía de caja o receta, o carga el caso de ejemplo.");
       return;
     }
+    if (hasUploads && !fictionalMaterialsConsent) {
+      setFormError("Confirma que las imágenes son ficticias y que autorizas su envío a Gemini.");
+      return;
+    }
 
     onSubmit({
       patientName: patientName.trim(),
@@ -182,6 +189,7 @@ export function IntakeForm({
       },
       mealSchedule,
       photos,
+      fictionalMaterialsConsent,
     });
   };
 
@@ -194,8 +202,8 @@ export function IntakeForm({
               ¿Quieres ver Kairos funcionando en segundos?
             </p>
             <p className="text-sm text-fg-secondary">
-              Precarga el perfil de Doña Elena Martínez con 4 fotografías de muestra, alerta real en
-              openFDA y verificación visual de receta manuscrita.
+              El caso ficticio de Doña Elena incluye cuatro fotografías de muestra. Su lectura
+              está guardada y no requiere enviar las imágenes a Gemini.
             </p>
           </div>
           <button
@@ -235,7 +243,7 @@ export function IntakeForm({
                 Datos del paciente
               </h2>
               <p className="text-sm text-fg-secondary">
-                Aparecerán en el horario del refrigerador y en la tarjeta de emergencia.
+                Usa solo datos ficticios. No introduzcas nombres ni teléfonos de personas reales.
               </p>
             </div>
           </div>
@@ -445,8 +453,8 @@ export function IntakeForm({
           </div>
 
           <p className="rounded-xl bg-surface-elevated/60 p-4 text-xs leading-relaxed text-fg-secondary">
-            Tus fotografías se comprimen en tu navegador antes de enviarse y no se guardan en ninguna
-            base de datos externa.
+            Esta demostración no sirve para tomar decisiones médicas. No subas recetas, etiquetas
+            ni otros documentos de pacientes reales.
           </p>
         </section>
       </div>
@@ -539,7 +547,10 @@ export function IntakeForm({
                   />
                   <button
                     type="button"
-                    onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                    onClick={() => {
+                      setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
+                      setFictionalMaterialsConsent(false);
+                    }}
                     aria-label={`Quitar foto ${photo.label}`}
                     className="absolute top-2 right-2 flex size-10 cursor-pointer items-center justify-center rounded-full bg-fg-primary/85 text-surface-card transition-opacity hover:bg-severity-high"
                   >
@@ -553,6 +564,19 @@ export function IntakeForm({
               </div>
             ))}
           </div>
+        )}
+        {hasUploads && (
+          <label className="flex items-start gap-3 rounded-xl bg-surface-elevated p-4 text-sm text-fg-primary">
+            <input
+              type="checkbox"
+              required
+              checked={fictionalMaterialsConsent}
+              onChange={(e) => setFictionalMaterialsConsent(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0"
+            />
+            Confirmo que estas imágenes son ficticias, no contienen datos de personas reales y
+            autorizo su envío a Gemini para esta lectura.
+          </label>
         )}
       </section>
 

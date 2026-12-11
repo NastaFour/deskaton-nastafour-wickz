@@ -4,7 +4,7 @@
  */
 import { NextResponse } from "next/server";
 import { ExtractRequestSchema, ExtractResponseSchema } from "@/public";
-import { extractMedicationsFromImages } from "@/server/ocr-agent";
+import { extractMedicationsFromImages, OcrError } from "@/server/ocr-agent";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -34,14 +34,14 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const result = await extractMedicationsFromImages(parsed.data);
-    const validated = ExtractResponseSchema.parse(result);
-    return NextResponse.json(validated, { status: 200 });
+    const validated = ExtractResponseSchema.safeParse(result);
+    if (!validated.success) throw new OcrError("OCR_UNREADABLE");
+    return NextResponse.json(validated.data, { status: 200 });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "No se pudieron leer los medicamentos.";
+    const failure = error instanceof OcrError ? error : new OcrError("OCR_UNAVAILABLE");
     return NextResponse.json(
-      { error: message },
-      { status: 502 },
+      { code: failure.code, error: failure.message },
+      { status: failure.status },
     );
   }
 }

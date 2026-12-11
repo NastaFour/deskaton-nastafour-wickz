@@ -18,13 +18,14 @@ export type UploadedImage = z.infer<typeof UploadedImageSchema>;
 export const ExtractRequestSchema = z.object({
   images: z.array(UploadedImageSchema).min(1).max(6),
   liveOcr: z.boolean().optional().default(false),
+  fictionalMaterialsConsent: z.boolean().optional(),
 });
 export type ExtractRequest = z.infer<typeof ExtractRequestSchema>;
 
 export const ExtractResponseSchema = z.object({
-  medications: z.array(MedicationItemSchema),
+  medications: z.array(MedicationItemSchema).min(1),
   deduplicatedCount: z.number().int().min(0),
-  ocrMode: z.enum(["gemini_live", "demo_cached_capture", "demo_fallback"]),
+  ocrMode: z.enum(["gemini_live", "demo_cached_capture"]),
   warnings: z.array(z.string()),
 });
 export type ExtractResponse = z.infer<typeof ExtractResponseSchema>;
