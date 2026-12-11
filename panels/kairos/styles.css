@@ -150,6 +150,7 @@ body {
 
 .text-input:focus-visible,
 .btn:focus-visible,
+.dose-check-btn:focus-visible,
 .file-drop:focus-within {
   outline: 2px solid var(--deska-focus);
   outline-offset: 1px;
@@ -279,6 +280,24 @@ body {
   border: 1px solid color-mix(in oklch, var(--deska-danger) 40%, transparent);
 }
 
+.alert-badge[data-severity="none"] {
+  background: var(--deska-surface-raised);
+  color: var(--deska-text-secondary);
+  border-color: var(--deska-border);
+}
+
+.alert-badge[data-severity="moderada"] {
+  background: color-mix(in oklch, var(--deska-accent) 14%, var(--deska-surface));
+  color: var(--deska-accent);
+  border-color: color-mix(in oklch, var(--deska-accent) 38%, transparent);
+}
+
+.alert-badge[data-severity="alta"] {
+  background: color-mix(in oklch, var(--deska-danger) 18%, var(--deska-surface));
+  color: var(--deska-danger);
+  border-color: color-mix(in oklch, var(--deska-danger) 42%, transparent);
+}
+
 .hero-dose-card {
   background: var(--deska-surface-raised);
   border-color: color-mix(in oklch, var(--deska-accent) 40%, var(--deska-border));
@@ -345,36 +364,104 @@ body {
 
 .schedule-list,
 .alerts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.dose-row,
-.schedule-item {
+.dose-item {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
   border-radius: var(--deska-radius-small);
   border: 1px solid var(--deska-border);
   background: var(--deska-bg);
 }
 
-.dose-row.is-taken,
-.schedule-item.is-taken {
+.dose-item.is-taken {
   opacity: 0.65;
 }
 
-.alert-item,
-.alert-card {
+.dose-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dose-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--deska-radius-small);
+  border: 1px solid var(--deska-border);
+  background: var(--deska-surface-raised);
+  color: var(--deska-text);
+  font-family: var(--deska-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.dose-check-btn:hover:not(:disabled) {
+  border-color: var(--deska-accent);
+  color: var(--deska-accent);
+}
+
+.dose-check-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dose-meds {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--deska-text-secondary);
+}
+
+.alert-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 8px 10px;
   border-radius: var(--deska-radius-small);
   border: 1px solid color-mix(in oklch, var(--deska-danger) 35%, var(--deska-border));
   background: color-mix(in oklch, var(--deska-danger) 10%, var(--deska-bg));
   font-size: 12px;
   color: var(--deska-text);
+}
+
+.alert-item.severity-moderada {
+  border-color: color-mix(in oklch, var(--deska-accent) 38%, var(--deska-border));
+  background: color-mix(in oklch, var(--deska-accent) 10%, var(--deska-bg));
+}
+
+.alert-item.severity-informativa,
+.alert-item.is-clear {
+  border-color: var(--deska-border);
+  background: var(--deska-bg);
+  color: var(--deska-text-secondary);
+}
+
+.alert-item strong {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--deska-text);
+}
+
+.alert-item p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .clinical-footnote {

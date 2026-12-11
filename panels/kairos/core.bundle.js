@@ -20970,7 +20970,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       `openfda.substance_name:"${normalized}"`
     ];
     let lastError = null;
-    let sawNotFound = false;
     for (const query of queries) {
       const params = new URLSearchParams({ search: query, limit: "10" });
       if (apiKey) params.set("api_key", apiKey);
@@ -20981,7 +20980,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           signal: AbortSignal.timeout(timeoutMs)
         });
         if (response.status === 404) {
-          sawNotFound = true;
           continue;
         }
         if (!response.ok) {
@@ -21000,7 +20998,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             sourceMode: "openfda_live"
           };
         }
-        sawNotFound = true;
       } catch (error62) {
         lastError = {
           reason: error62 instanceof Error ? error62.message : "Network error querying openFDA"
@@ -21024,9 +21021,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         ...lastError.httpStatus !== void 0 ? { httpStatus: lastError.httpStatus } : {},
         reason: lastError.reason
       };
-    }
-    if (sawNotFound) {
-      return { status: "not_found" };
     }
     return { status: "not_found" };
   }

@@ -123,24 +123,33 @@ async function main(): Promise<void> {
   );
 
   const uiFiles = ["index.html", "styles.css", "icon.svg"];
-  const presentUi: string[] = [];
-  const missingUi: string[] = [];
   for (const rel of uiFiles) {
-    if (await fileExistsNonEmpty(path.join(panelDir, rel))) {
-      presentUi.push(rel);
-    } else {
-      missingUi.push(rel);
-    }
+    assert(
+      await fileExistsNonEmpty(path.join(panelDir, rel)),
+      `Required panel UI asset missing or empty: panels/kairos/${rel}`,
+    );
   }
 
-  console.log(
-    `[OK] panels/kairos manifest & runtime verified (sdk=8, network=[], actions=3, bundle=${Math.round(bundleSource.length / 1024)} KB)`,
+  const indexHtml = await fs.readFile(path.join(panelDir, "index.html"), "utf8");
+  assert(
+    /<ul\b[^>]*id="schedule-list"/i.test(indexHtml),
+    "panels/kairos/index.html must declare #schedule-list as a <ul> element",
   );
-  if (missingUi.length > 0) {
-    console.log(`[INFO] Pending UI assets from Designer: ${missingUi.join(", ")}`);
-  } else {
-    console.log(`[OK] All panel UI assets present: ${presentUi.join(", ")}`);
-  }
+  assert(
+    /<ul\b[^>]*id="alerts-list"/i.test(indexHtml),
+    "panels/kairos/index.html must declare #alerts-list as a <ul> element",
+  );
+
+  const stylesCss = await fs.readFile(path.join(panelDir, "styles.css"), "utf8");
+  assert(
+    stylesCss.includes(".dose-item") && stylesCss.includes(".dose-check-btn"),
+    "panels/kairos/styles.css must define .dose-item and .dose-check-btn to match app.js DOM",
+  );
+
+  console.log(
+    `[OK] panels/kairos manifest, DOM/CSS contract, & runtime verified (sdk=8, network=[], actions=3, bundle=${Math.round(bundleSource.length / 1024)} KB)`,
+  );
+  console.log(`[OK] All panel UI assets present: ${uiFiles.join(", ")}`);
 }
 
 main().catch((error) => {

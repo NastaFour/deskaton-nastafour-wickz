@@ -82,7 +82,7 @@
           <div class="patient-meta">
             <div class="patient-title-row">
               <h1 id="patient-name" class="patient-name">Paciente</h1>
-              <span id="alert-badge" class="alert-badge" hidden>0 alertas</span>
+              <span id="alert-badge" class="alert-badge" data-severity="none">0 alertas</span>
             </div>
             <p id="patient-allergies" class="patient-allergies">Alergias: Ninguna</p>
           </div>
@@ -116,14 +116,14 @@
             <h2 class="section-title">Horario de hoy</h2>
             <span id="today-progress" class="progress-pill">0 de 0</span>
           </div>
-          <div id="schedule-list" class="schedule-list"></div>
+          <ul id="schedule-list" class="schedule-list"></ul>
         </section>
 
         <section class="section-card">
           <div class="section-header">
             <h2 class="section-title">Preguntar al médico (openFDA)</h2>
           </div>
-          <div id="alerts-list" class="alerts-list"></div>
+          <ul id="alerts-list" class="alerts-list"></ul>
         </section>
 
         <p class="clinical-footnote">

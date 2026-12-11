@@ -224,6 +224,7 @@
     const highCount = interactions.filter((i) => i.severity === "alta").length;
 
     if (badgeEl) {
+      badgeEl.hidden = false;
       badgeEl.textContent =
         interactions.length === 0
           ? "0 alertas openFDA"
