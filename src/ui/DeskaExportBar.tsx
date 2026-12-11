@@ -19,6 +19,7 @@ import {
   Printer,
 } from "lucide-react";
 import { encodePlanToken } from "@/core";
+import { currentPaperWeek, isPaperWeek } from "@/core/paper-sheet";
 import type { CarePlan } from "@/public";
 import {
   downloadCarePlanIcs,
@@ -27,6 +28,7 @@ import {
   downloadFridgeSchedulePdf,
 } from "@/print/download";
 import { cn } from "./cn";
+import { WeeklyPaperReader } from "./WeeklyPaperReader";
 
 interface DeskaExportBarProps {
   plan: CarePlan;
@@ -38,12 +40,14 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
   const [copiedToken, setCopiedToken] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [weekStart, setWeekStart] = useState(() => currentPaperWeek());
+  const validWeek = isPaperWeek(weekStart);
 
   const handleDownloadFridge = async () => {
     setExportError(null);
     setBusyAction("fridge");
     try {
-      await downloadFridgeSchedulePdf(plan);
+      await downloadFridgeSchedulePdf(plan, weekStart);
     } catch (err) {
       setExportError(
         err instanceof Error ? err.message : "No se pudo generar el PDF del refrigerador."
@@ -115,11 +119,16 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
         </div>
       )}
 
+      <label className="grid justify-items-start gap-1 font-bold">Semana de la hoja impresa
+        <input type="date" value={weekStart} aria-invalid={!validWeek} aria-describedby="paper-week-help"
+          onChange={e => setWeekStart(e.target.value)} className="min-h-11 rounded-lg bg-surface-elevated px-3" />
+        <span id="paper-week-help" className="text-sm font-normal text-fg-secondary">Elige el lunes correspondiente para imprimir o leer esa misma semana.</span>
+      </label>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           onClick={() => void handleDownloadFridge()}
-          disabled={busyAction !== null}
+          disabled={busyAction !== null || !validWeek}
           className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl bg-accent-primary px-4 py-3 text-left text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-60"
         >
           {busyAction === "fridge" ? (
@@ -218,6 +227,7 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
         </p>
       )}
 
+      <WeeklyPaperReader plan={plan} weekStart={weekStart} />
       <div className="border-t border-border-subtle pt-4">
         <button
           type="button"
