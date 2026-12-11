@@ -1,7 +1,7 @@
 /**
  * Deska SDK v8 Dex MCP action handler for Kairos (network: [], offline verified openFDA snapshot).
  * Handles check_drug_interactions (with include_active_plan + deska.notify on high severity),
- * get_next_dose (midnight rollover), and mark_dose_taken (idempotent).
+ * get_next_dose, mark_dose_taken and a separate verified weekly paper observation write.
  */
 (function initKairosActions() {
   function getCore() {
@@ -190,6 +190,10 @@
         result = await handleGetNextDose(input);
       } else if (actionName === "mark_dose_taken") {
         result = await handleMarkDoseTaken(input);
+      } else if (actionName === "record_weekly_paper_summary") {
+        if (!window.KairosPanel) throw new Error("El panel no está disponible.");
+        if (Object.keys(input).length !== 1) throw new Error("Envía solo el resumen de papel verificado.");
+        result = await window.KairosPanel.recordWeeklyPaperSummary(input.summary_json);
       } else {
         result = {
           ok: false,
