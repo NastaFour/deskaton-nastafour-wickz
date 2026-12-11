@@ -116,8 +116,11 @@ export async function writeAlertSummaries(
           llmSummaryById.set(item.id, item.summaryForDoctor);
         }
       }
-    } catch {
+    } catch (error) {
       // Deterministic safe template fallback handles any LLM/network failure without losing FDA alerts.
+      console.warn("[kairos:alert-writer] llm_fallback", {
+        reason: error instanceof Error ? error.name : "unknown",
+      });
     }
   }
 

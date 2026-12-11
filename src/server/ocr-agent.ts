@@ -60,8 +60,11 @@ async function getDemoHashMap(): Promise<Map<string, string>> {
       const filePath = path.join(publicDir, photo.src.replace(/^\//, ""));
       const bytes = await fs.readFile(filePath);
       map.set(sha256Buffer(bytes), photo.id);
-    } catch {
-      // Demo photo not present on disk yet; skip without crashing.
+    } catch (error) {
+      console.warn("[kairos:ocr] demo_asset_unreadable", {
+        photoId: photo.id,
+        reason: error instanceof Error ? error.name : "unknown",
+      });
     }
   }
 
