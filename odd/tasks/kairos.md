@@ -20,10 +20,11 @@
 
 ## Tasks
 
-- [x] **T1** (S1) — Bootstrap Valve-grade repo scaffold, configs, dependencies, and `src/public/*` contracts | Route: inline (Hito 0 shared foundation) | Commit: pending
-- [x] **T2** (S1, S3, S5, S6) — Implement `src/core/*`, `src/server/*`, `src/app/api/*`, `scripts/*`, `panels/kairos/{panel.json,app.js,actions.js,core.bundle.js}`, and `test/*` | Route: delegated (`kairos-programmer`, disjoint edit surface) | Commit: pending
-- [x] **T3** (S1, S2, S4, S5) — Author `DESIGN_SYSTEM.md`, generate `public/demo/*.png`, and implement `src/app/{layout,globals,page}`, `src/ui/*`, `src/print/*`, and `panels/kairos/{icon.svg,index.html,styles.css}` | Route: delegated (`kairos-designer`, disjoint edit surface) | Commit: pending
-- [x] **T4** (S1-S6) — Integration seam check, `README.md`, `pnpm typecheck`, `pnpm test`, `pnpm test:live-fda`, `pnpm build:panel`, `pnpm check:panel`, `pnpm build`, and frontend gate polish | Route: inline (orchestrator verification) | Commit: pending
+- [x] **T1** (S1) — Bootstrap Valve-grade repo scaffold, configs, dependencies, and `src/public/*` contracts | Route: inline (Hito 0 shared foundation) | Commit: `e20403f`
+- [x] **T2** (S1, S3, S5, S6) — Implement `src/core/*`, `src/server/*`, `src/app/api/*`, `scripts/*`, `panels/kairos/{panel.json,app.js,actions.js,core.bundle.js}`, and `test/*` | Route: delegated (`kairos-programmer`, disjoint edit surface) | Commits: `eba6be5`, `9501e55`
+- [x] **T3** (S1, S2, S4, S5) — Author `DESIGN_SYSTEM.md`, generate `public/demo/*.png`, and implement `src/app/{layout,globals,page}`, `src/ui/*`, `src/print/*`, and `panels/kairos/{icon.svg,index.html,styles.css}` | Route: delegated (`kairos-designer`, disjoint edit surface) | Commit: `e468f6c`
+- [x] **T4** (S1-S6) — Integration seam check, `README.md`, `pnpm typecheck`, `pnpm test`, `pnpm test:live-fda`, `pnpm build:panel`, `pnpm check:panel`, `pnpm build`, and frontend gate polish | Route: inline (orchestrator verification) | Commit: `e468f6c`
+- [x] **T5** (S1-S6) — Code audit cleanup (split `CarePlanPreview`, deduplicate PDF fonts & openFDA harvester, fix Deska panel badge/CSS contract, security headers) | Route: inline (orchestrator audit) | Commits: `c911a42`, `b30c0dd`, `8017107`, `3634631`
 
 ## Log
 
