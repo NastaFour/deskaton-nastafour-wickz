@@ -5,8 +5,26 @@
  */
 "use client";
 
-import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { Camera, Check, Clock, Phone, Plus, Sparkles, Trash2, Upload, User, X } from "lucide-react";
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  type RefObject,
+} from "react";
+import {
+  Camera,
+  Check,
+  ClipboardList,
+  Clock,
+  Phone,
+  Plus,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from "lucide-react";
 import { DEMO_PATIENT, DEMO_PHOTO_FILES } from "@/core";
 import type { EmergencyContact, MealSchedule } from "@/public";
 import { cn } from "./cn";
@@ -24,13 +42,19 @@ interface IntakeFormProps {
   initialDraft: IntakeDraft;
   isSubmitting: boolean;
   onSubmit: (draft: IntakeDraft) => void;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
 const COMMON_ALLERGIES = ["Penicilina", "Sulfas", "Aspirina", "Látex", "Ibuprofeno"] as const;
 const MAX_PHOTOS = 6;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormProps) {
+export function IntakeForm({
+  initialDraft,
+  isSubmitting,
+  onSubmit,
+  headingRef,
+}: IntakeFormProps) {
   const [patientName, setPatientName] = useState(initialDraft.patientName);
   const [allergies, setAllergies] = useState<string[]>(initialDraft.allergies);
   const [allergyInput, setAllergyInput] = useState("");
@@ -166,10 +190,6 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
       <section className="rounded-2xl border border-accent-primary/25 bg-accent-soft/75 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent-primary">
-              <Sparkles className="size-3.5" aria-hidden="true" />
-              Prueba inmediata sin subir archivos
-            </span>
             <p className="text-base font-bold text-fg-primary">
               ¿Quieres ver Kairos funcionando en segundos?
             </p>
@@ -190,7 +210,11 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
               "disabled:cursor-not-allowed disabled:opacity-60"
             )}
           >
-            {demoLoaded ? <Check className="size-4" /> : <Sparkles className="size-4" />}
+            {demoLoaded ? (
+              <Check className="size-4" aria-hidden="true" />
+            ) : (
+              <ClipboardList className="size-4" aria-hidden="true" />
+            )}
             {demoLoaded ? "Caso de ejemplo cargado" : "Cargar caso de ejemplo (Doña Elena)"}
           </button>
         </div>
@@ -203,7 +227,13 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
               <User className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-lg font-bold text-fg-primary">Datos del paciente</h2>
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-balance text-lg font-bold text-fg-primary"
+              >
+                Datos del paciente
+              </h2>
               <p className="text-sm text-fg-secondary">
                 Aparecerán en el horario del refrigerador y en la tarjeta de emergencia.
               </p>
@@ -217,11 +247,12 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
             <input
               id="patient-name"
               type="text"
+              autoComplete="name"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
               placeholder="Ej. Doña Elena Martínez"
               required
-              className="min-h-11 rounded-xl border border-border-subtle bg-surface-canvas px-4 text-base text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
+              className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-4 text-base text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
             />
           </div>
 
@@ -245,7 +276,11 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                         : "border-border-subtle bg-surface-canvas text-fg-secondary hover:border-border-strong hover:text-fg-primary"
                     )}
                   >
-                    {selected ? <Check className="size-3.5" /> : <Plus className="size-3.5" />}
+                    {selected ? (
+                      <Check className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Plus className="size-3.5" aria-hidden="true" />
+                    )}
                     {tag}
                   </button>
                 );
@@ -259,13 +294,13 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 value={allergyInput}
                 onChange={(e) => setAllergyInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     addAllergy(allergyInput);
                   }
                 }}
                 placeholder="Otra alergia (ej. Yodo, Dipirona)"
-                className="min-h-11 flex-1 rounded-xl border border-border-subtle bg-surface-canvas px-4 text-sm text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
+                className="min-h-11 flex-1 rounded-xl border border-border-strong bg-surface-canvas px-4 text-sm text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
               />
               <button
                 type="button"
@@ -281,16 +316,16 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 {allergies.map((item) => (
                   <span
                     key={item}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-severity-high/35 bg-severity-high-soft px-3 py-1 text-sm font-bold text-severity-high"
+                    className="inline-flex items-center gap-1 rounded-lg border border-severity-high/35 bg-severity-high-soft py-0.5 pr-1 pl-3 text-sm font-bold text-severity-high"
                   >
                     {item}
                     <button
                       type="button"
                       onClick={() => setAllergies((prev) => prev.filter((a) => a !== item))}
                       aria-label={`Quitar alergia ${item}`}
-                      className="cursor-pointer rounded p-0.5 hover:bg-severity-high/15"
+                      className="inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-md hover:bg-severity-high/15"
                     >
-                      <X className="size-3.5" />
+                      <X className="size-3.5" aria-hidden="true" />
                     </button>
                   </span>
                 ))}
@@ -311,13 +346,14 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 <input
                   id="em-name"
                   type="text"
+                  autoComplete="name"
                   value={emergencyContact.name}
                   onChange={(e) =>
                     setEmergencyContact((prev) => ({ ...prev, name: e.target.value }))
                   }
                   placeholder="Carlos Martínez"
                   required
-                  className="min-h-11 rounded-xl border border-border-subtle bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
+                  className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -333,7 +369,7 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                   }
                   placeholder="Hijo, hija, cuidador"
                   required
-                  className="min-h-11 rounded-xl border border-border-subtle bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
+                  className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -343,13 +379,14 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 <input
                   id="em-phone"
                   type="tel"
+                  autoComplete="tel"
                   value={emergencyContact.phone}
                   onChange={(e) =>
                     setEmergencyContact((prev) => ({ ...prev, phone: e.target.value }))
                   }
                   placeholder="+52 55 4123 8890"
                   required
-                  className="kairos-tabular min-h-11 rounded-xl border border-border-subtle bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
+                  className="kairos-tabular min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
                 />
               </div>
             </div>
@@ -363,7 +400,9 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 <Clock className="size-5" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="text-lg font-bold text-fg-primary">Horarios cotidianos</h2>
+                <h2 className="text-balance text-lg font-bold text-fg-primary">
+                  Horarios cotidianos
+                </h2>
                 <p className="text-sm text-fg-secondary">
                   Ajustamos cada toma a sus comidas y descanso real.
                 </p>
@@ -397,7 +436,7 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                       setMealSchedule((prev) => ({ ...prev, [field.key]: e.target.value }))
                     }
                     required
-                    className="kairos-tabular min-h-11 rounded-lg border border-border-subtle bg-surface-card px-3 text-base font-bold text-fg-primary"
+                    className="kairos-tabular min-h-11 rounded-lg border border-border-strong bg-surface-card px-3 text-base font-bold text-fg-primary"
                   />
                   <span className="text-xs text-fg-secondary">{field.hint}</span>
                 </div>
@@ -419,7 +458,7 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
               <Camera className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-lg font-bold text-fg-primary">
+              <h2 className="text-balance text-lg font-bold text-fg-primary">
                 Fotografías de cajas o recetas
               </h2>
               <p className="text-sm text-fg-secondary">
@@ -428,7 +467,7 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
               </p>
             </div>
           </div>
-          <span className="kairos-tabular text-sm font-bold text-fg-secondary">
+          <span aria-live="polite" className="kairos-tabular text-sm font-bold text-fg-secondary">
             {photos.length} de {MAX_PHOTOS} fotos
           </span>
         </div>
@@ -462,12 +501,12 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
             accept="image/jpeg,image/png,image/webp"
             multiple
             onChange={handleFileChange}
-            className="sr-only"
+            className="peer sr-only"
             id="kairos-photo-picker"
           />
           <label
             htmlFor="kairos-photo-picker"
-            className="mt-1 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border-strong bg-surface-card px-5 text-sm font-bold text-fg-primary transition-colors hover:bg-surface-elevated"
+            className="mt-1 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border-strong bg-surface-card px-5 text-sm font-bold text-fg-primary transition-colors hover:bg-surface-elevated peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-primary"
           >
             <Camera className="size-4" aria-hidden="true" />
             {isPreparingPhotos ? "Preparando fotos..." : "Elegir fotografías"}
@@ -491,7 +530,6 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                 className="group relative flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-canvas"
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-elevated">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photo.previewUrl}
                     alt={`Fotografía ${idx + 1}: ${photo.label}`}
@@ -503,9 +541,9 @@ export function IntakeForm({ initialDraft, isSubmitting, onSubmit }: IntakeFormP
                     type="button"
                     onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
                     aria-label={`Quitar foto ${photo.label}`}
-                    className="absolute top-2 right-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-fg-primary/85 text-surface-card transition-opacity hover:bg-severity-high"
+                    className="absolute top-2 right-2 flex size-10 cursor-pointer items-center justify-center rounded-full bg-fg-primary/85 text-surface-card transition-opacity hover:bg-severity-high"
                   >
-                    <Trash2 className="size-4" />
+                    <Trash2 className="size-4" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs">

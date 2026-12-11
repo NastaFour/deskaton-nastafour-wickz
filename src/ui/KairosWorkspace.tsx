@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Info } from "lucide-react";
 import { buildSchedule, createDeterministicPatientId } from "@/core";
 import {
@@ -53,12 +53,38 @@ export function KairosWorkspace() {
   const [sourceMode, setSourceMode] = useState<DataSourceMode>("openfda_live");
   const [interactionsStale, setInteractionsStale] = useState(false);
   const [isRechecking, setIsRechecking] = useState(false);
+  const [recheckError, setRecheckError] = useState<string | null>(null);
+
+  const hasMountedRef = useRef(false);
+  const intakeHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const resultHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const processingWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+    if (stage === "intake") {
+      intakeHeadingRef.current?.focus({ preventScroll: true });
+    } else if (stage === "result") {
+      resultHeadingRef.current?.focus({ preventScroll: true });
+    } else if (stage === "processing") {
+      const heading = processingWrapRef.current?.querySelector("h2");
+      if (heading instanceof HTMLElement) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }, [stage]);
 
   const runPipeline = async (submittedDraft: IntakeDraft) => {
     setDraft(submittedDraft);
     setStage("processing");
     setPipelineStep("extract");
     setPipelineError(null);
+    setRecheckError(null);
     setExtractWarnings([]);
     setDeduplicatedCount(0);
 
@@ -198,6 +224,7 @@ export function KairosWorkspace() {
   const handleRecheckInteractions = async () => {
     if (!plan) return;
     setIsRechecking(true);
+    setRecheckError(null);
     try {
       const res = await fetch("/api/interactions", {
         method: "POST",
@@ -211,7 +238,13 @@ export function KairosWorkspace() {
           })),
         }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(
+          errBody?.error ||
+            "No se pudo completar la consulta en openFDA. Intenta nuevamente en unos segundos."
+        );
+      }
       const data = (await res.json()) as InteractionsResponse;
       setSourceMode(data.sourceMode);
       setPlan((prev) =>
@@ -227,6 +260,12 @@ export function KairosWorkspace() {
           : prev
       );
       setInteractionsStale(false);
+    } catch (err) {
+      setRecheckError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo conectar con openFDA. Revisa tu conexión e intenta de nuevo."
+      );
     } finally {
       setIsRechecking(false);
     }
@@ -238,21 +277,24 @@ export function KairosWorkspace() {
         initialDraft={draft}
         isSubmitting={false}
         onSubmit={(submitted) => void runPipeline(submitted)}
+        headingRef={intakeHeadingRef}
       />
     );
   }
 
   if (stage === "processing") {
     return (
-      <PipelineProgress
-        currentStep={pipelineStep}
-        errorMessage={pipelineError}
-        onRetry={() => void runPipeline(draft)}
-        onBack={() => {
-          setPipelineError(null);
-          setStage("intake");
-        }}
-      />
+      <div ref={processingWrapRef}>
+        <PipelineProgress
+          currentStep={pipelineStep}
+          errorMessage={pipelineError}
+          onRetry={() => void runPipeline(draft)}
+          onBack={() => {
+            setPipelineError(null);
+            setStage("intake");
+          }}
+        />
+      </div>
     );
   }
 
@@ -270,14 +312,14 @@ export function KairosWorkspace() {
           onClick={() => setStage("intake")}
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-4 text-sm font-bold text-fg-primary transition-colors hover:bg-surface-elevated"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-4" aria-hidden="true" />
           Cambiar fotos o paciente
         </button>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-fg-secondary">
           {deduplicatedCount > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-accent-primary">
-              <Info className="size-3.5" />
+              <Info className="size-3.5" aria-hidden="true" />
               Se unificaron {deduplicatedCount}{" "}
               {deduplicatedCount === 1 ? "medicamento repetido" : "medicamentos repetidos"}
             </span>
@@ -297,11 +339,19 @@ export function KairosWorkspace() {
         plan={plan}
         photos={draft.photos}
         interactionsStale={interactionsStale}
-        isRechecking={isRechecking}
         onMedicationsChange={handleMedicationsChange}
         onMealScheduleChange={handleMealScheduleChange}
-        onRecheckInteractions={() => void handleRecheckInteractions()}
+        headingRef={resultHeadingRef}
       />
+
+      {recheckError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-severity-high/40 bg-severity-high-soft px-5 py-4 text-sm font-bold text-severity-high"
+        >
+          {recheckError}
+        </div>
+      )}
 
       <InteractionAlertsPanel
         interactions={plan.interactions}

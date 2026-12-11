@@ -1,7 +1,7 @@
 /**
  * Deliverables export bar for Kairos web app.
  * Provides 1-click downloads for PDF Fridge Schedule, PDF Wallet Emergency Card,
- * RFC 5545 .ics calendar, KRS1: compressed Deska token copy, and kairos-plan.json export.
+ * RFC 5545 .ics calendar, Deska plan code copy, and portable JSON backup export.
  */
 "use client";
 
@@ -79,7 +79,7 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
       setExportError(
         err instanceof Error
           ? err.message
-          : "No se pudo copiar al portapapeles. Puedes descargar kairos-plan.json como alternativa."
+          : "No se pudo copiar al portapapeles. Puedes descargar el respaldo del plan (JSON) como alternativa."
       );
     } finally {
       setBusyAction(null);
@@ -89,7 +89,7 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
   return (
     <section className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7">
       <div className="flex flex-col gap-1.5">
-        <h2 className="kairos-display text-2xl font-bold text-fg-primary">
+        <h2 className="kairos-display text-balance text-2xl font-bold text-fg-primary">
           Descarga tu Kit Operativo y llévalo a Deska
         </h2>
         <p className="text-sm text-fg-secondary">
@@ -103,7 +103,7 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           role="status"
           className="flex items-start gap-2.5 rounded-xl border border-severity-moderate/45 bg-severity-moderate-soft px-4 py-3 text-sm text-fg-primary"
         >
-          <AlertCircle className="mt-0.5 size-4 shrink-0 text-severity-moderate" />
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-severity-moderate" aria-hidden="true" />
           <span>
             Hay <strong>{unconfirmedCount}</strong>{" "}
             {unconfirmedCount === 1
@@ -123,13 +123,13 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl bg-accent-primary px-4 py-3 text-left text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-60"
         >
           {busyAction === "fridge" ? (
-            <Loader2 className="size-5 shrink-0 animate-spin" />
+            <Loader2 className="size-5 shrink-0 animate-spin" aria-hidden="true" />
           ) : (
-            <Printer className="size-5 shrink-0" />
+            <Printer className="size-5 shrink-0" aria-hidden="true" />
           )}
           <div className="flex flex-col">
             <span className="text-sm font-bold">PDF Horario de Refrigerador</span>
-            <span className="text-xs opacity-90">Carta horizontal · Letra grande B/N</span>
+            <span className="text-xs opacity-90">Carta horizontal · Letra grande en blanco y negro</span>
           </div>
         </button>
 
@@ -140,9 +140,9 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border-strong bg-surface-elevated px-4 py-3 text-left text-fg-primary transition-colors hover:bg-border-subtle/70 disabled:opacity-60"
         >
           {busyAction === "wallet" ? (
-            <Loader2 className="size-5 shrink-0 animate-spin text-accent-primary" />
+            <Loader2 className="size-5 shrink-0 animate-spin text-accent-primary" aria-hidden="true" />
           ) : (
-            <CreditCard className="size-5 shrink-0 text-accent-primary" />
+            <CreditCard className="size-5 shrink-0 text-accent-primary" aria-hidden="true" />
           )}
           <div className="flex flex-col">
             <span className="text-sm font-bold">PDF Tarjeta de Emergencia</span>
@@ -156,7 +156,7 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           disabled={busyAction !== null}
           className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border-strong bg-surface-elevated px-4 py-3 text-left text-fg-primary transition-colors hover:bg-border-subtle/70 disabled:opacity-60"
         >
-          <CalendarPlus className="size-5 shrink-0 text-accent-primary" />
+          <CalendarPlus className="size-5 shrink-0 text-accent-primary" aria-hidden="true" />
           <div className="flex flex-col">
             <span className="text-sm font-bold">Calendario .ics</span>
             <span className="text-xs text-fg-secondary">Google Calendar y Apple (-10 min)</span>
@@ -175,17 +175,17 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           )}
         >
           {busyAction === "token" ? (
-            <Loader2 className="size-5 shrink-0 animate-spin text-accent-primary" />
+            <Loader2 className="size-5 shrink-0 animate-spin text-accent-primary" aria-hidden="true" />
           ) : copiedToken ? (
-            <Check className="size-5 shrink-0" />
+            <Check className="size-5 shrink-0" aria-hidden="true" />
           ) : (
-            <Copy className="size-5 shrink-0 text-accent-primary" />
+            <Copy className="size-5 shrink-0 text-accent-primary" aria-hidden="true" />
           )}
-          <div className="flex flex-col">
+          <div aria-live="polite" className="flex flex-col">
             <span className="text-sm font-bold">
               {copiedToken
-                ? "Código KRS1 copiado al portapapeles"
-                : "Copiar código para Deska (KRS1:...)"}
+                ? "Código para Deska copiado al portapapeles"
+                : "Copiar código para Deska"}
             </span>
             <span className="text-xs text-fg-secondary">
               {copiedToken
@@ -201,10 +201,10 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           disabled={busyAction !== null}
           className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border-subtle bg-surface-canvas px-4 py-3 text-left text-fg-primary transition-colors hover:bg-surface-elevated disabled:opacity-60"
         >
-          <FileJson className="size-5 shrink-0 text-fg-secondary" />
+          <FileJson className="size-5 shrink-0 text-fg-secondary" aria-hidden="true" />
           <div className="flex flex-col">
-            <span className="text-sm font-bold">Descargar kairos-plan.json</span>
-            <span className="text-xs text-fg-secondary">Respaldo portátil para importar</span>
+            <span className="text-sm font-bold">Respaldo del plan (JSON)</span>
+            <span className="text-xs text-fg-secondary">Archivo portátil para importar</span>
           </div>
         </button>
       </div>
@@ -225,17 +225,21 @@ export function DeskaExportBar({ plan, unconfirmedCount }: DeskaExportBarProps) 
           aria-expanded={guideOpen}
           className="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-fg-secondary hover:text-fg-primary"
         >
-          {guideOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          {guideOpen ? (
+            <ChevronUp className="size-4" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="size-4" aria-hidden="true" />
+          )}
           Cómo abrir en Deska (3 pasos)
         </button>
 
         {guideOpen && (
           <ol className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <li className="rounded-xl bg-surface-elevated/70 p-4 text-sm text-fg-secondary">
-              <p className="font-bold text-fg-primary">1. Copia el código KRS1</p>
+              <p className="font-bold text-fg-primary">1. Copia el código para Deska</p>
               <p className="mt-1">
-                Haz clic en <strong>Copiar código para Deska</strong> o guarda{" "}
-                <strong>kairos-plan.json</strong>.
+                Haz clic en <strong>Copiar código para Deska</strong> o guarda el{" "}
+                <strong>Respaldo del plan (JSON)</strong>.
               </p>
             </li>
             <li className="rounded-xl bg-surface-elevated/70 p-4 text-sm text-fg-secondary">

@@ -135,7 +135,7 @@ export const BLOCK_STYLES: Record<
   mediodia: {
     headerBg: "bg-block-mediodia-soft",
     accentText: "text-block-mediodia",
-    topRule: "border-t-4 border-t-block-mediodia border-dashed",
+    topRule: "border-t-[6px] border-t-block-mediodia",
     badgeBg: "bg-block-mediodia-soft text-fg-primary border border-block-mediodia/30",
     subtitle: "Horario de comida",
   },

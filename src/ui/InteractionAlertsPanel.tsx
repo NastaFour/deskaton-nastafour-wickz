@@ -94,11 +94,14 @@ export function InteractionAlertsPanel({
   })).filter((group) => group.items.length > 0);
 
   return (
-    <section className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7">
+    <section
+      id="preguntar-al-medico"
+      className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7"
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="kairos-display text-2xl font-bold text-fg-primary">
+            <h2 className="kairos-display text-balance text-2xl font-bold text-fg-primary">
               Preguntar al médico
             </h2>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-1 text-xs font-bold text-fg-secondary">
@@ -119,7 +122,7 @@ export function InteractionAlertsPanel({
             disabled={isRechecking}
             className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent-primary px-4 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-60"
           >
-            <RefreshCw className={cn("size-4", isRechecking && "animate-spin")} />
+            <RefreshCw className={cn("size-4", isRechecking && "animate-spin")} aria-hidden="true" />
             {isRechecking ? "Consultando openFDA..." : "Re-verificar en openFDA"}
           </button>
         )}
@@ -163,9 +166,9 @@ export function InteractionAlertsPanel({
                       meta.badgeClass
                     )}
                   >
-                    {meta.icon === "high" && <AlertTriangle className="size-3.5" />}
-                    {meta.icon === "moderate" && <AlertCircle className="size-3.5" />}
-                    {meta.icon === "info" && <Info className="size-3.5" />}
+                    {meta.icon === "high" && <AlertTriangle className="size-3.5" aria-hidden="true" />}
+                    {meta.icon === "moderate" && <AlertCircle className="size-3.5" aria-hidden="true" />}
+                    {meta.icon === "info" && <Info className="size-3.5" aria-hidden="true" />}
                     {meta.label}
                   </span>
                   <span className="text-xs font-bold text-fg-secondary">
@@ -192,7 +195,7 @@ export function InteractionAlertsPanel({
                           className="inline-flex shrink-0 items-center gap-1.5 text-xs font-bold text-accent-primary underline decoration-accent-primary/40 underline-offset-4 hover:text-accent-hover"
                         >
                           Ver etiqueta oficial FDA
-                          <ExternalLink className="size-3.5" />
+                          <ExternalLink className="size-3.5" aria-hidden="true" />
                         </a>
                       </div>
 
@@ -209,9 +212,9 @@ export function InteractionAlertsPanel({
                             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-fg-secondary hover:text-fg-primary"
                           >
                             {expanded ? (
-                              <ChevronUp className="size-4" />
+                              <ChevronUp className="size-4" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="size-4" />
+                              <ChevronDown className="size-4" aria-hidden="true" />
                             )}
                             {expanded
                               ? "Ocultar extracto original de la etiqueta FDA"
@@ -281,7 +284,7 @@ export function InteractionAlertsPanel({
                   disabled={isRechecking}
                   className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-strong bg-surface-card px-3 text-xs font-bold text-fg-primary hover:bg-surface-elevated"
                 >
-                  <RefreshCw className={cn("size-3.5", isRechecking && "animate-spin")} />
+                  <RefreshCw className={cn("size-3.5", isRechecking && "animate-spin")} aria-hidden="true" />
                   Reintentar
                 </button>
               </div>

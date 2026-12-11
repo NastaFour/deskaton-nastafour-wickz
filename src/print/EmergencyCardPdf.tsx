@@ -7,7 +7,6 @@
 import {
   Circle,
   Document,
-  Font,
   Page,
   Path,
   Rect,
@@ -17,22 +16,7 @@ import {
   View,
 } from "@react-pdf/renderer";
 import { CLINICAL_DISCLAIMER, type CarePlan } from "@/public";
-
-let walletFontsInitialized = false;
-
-function ensureWalletFonts(): void {
-  if (walletFontsInitialized) return;
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  Font.register({
-    family: "KairosSans",
-    fonts: [
-      { src: `${origin}/fonts/KairosSans-Regular.ttf`, fontWeight: 400 },
-      { src: `${origin}/fonts/KairosSans-Bold.ttf`, fontWeight: 700 },
-    ],
-  });
-  Font.registerHyphenationCallback((word) => [word]);
-  walletFontsInitialized = true;
-}
+import { ensureKairosPdfFonts } from "./register-fonts";
 
 // ISO/IEC 7810 ID-1 credit-card dimensions folded: 171.2 mm x 54 mm (1 mm = 2.83465 pt)
 const CARD_WIDTH_PT = 485.3;
@@ -250,7 +234,7 @@ export function buildEmergencyCardDocument(plan: CarePlan) {
 }
 
 export function EmergencyCardPdf({ plan }: { plan: CarePlan }) {
-  ensureWalletFonts();
+  ensureKairosPdfFonts();
 
   const dense = plan.medications.length > 5;
   const rowFont = dense ? 6.8 : 7.8;

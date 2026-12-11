@@ -7,7 +7,6 @@
 import {
   Circle,
   Document,
-  Font,
   Line,
   Page,
   Path,
@@ -23,23 +22,9 @@ import {
   type AlertSeverity,
   type CarePlan,
   type DoseBlock,
+  type IntakeCondition,
 } from "@/public";
-
-let fontsInitialized = false;
-
-function ensurePdfFonts(): void {
-  if (fontsInitialized) return;
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  Font.register({
-    family: "KairosSans",
-    fonts: [
-      { src: `${origin}/fonts/KairosSans-Regular.ttf`, fontWeight: 400 },
-      { src: `${origin}/fonts/KairosSans-Bold.ttf`, fontWeight: 700 },
-    ],
-  });
-  Font.registerHyphenationCallback((word) => [word]);
-  fontsInitialized = true;
-}
+import { ensureKairosPdfFonts } from "./register-fonts";
 
 const WEEK_DAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"] as const;
 
@@ -93,12 +78,62 @@ function PdfBlockIcon({ block }: { block: DoseBlock }) {
           <Path
             d="M19.5 14.5 A7.5 7.5 0 0 1 9.5 4.5 A7.5 7.5 0 1 0 19.5 14.5 Z"
             stroke={stroke}
-            strokeWidth={2.2}
-            fill="none"
+            strokeWidth={1.8}
+            fill="#111111"
           />
         </Svg>
       );
   }
+}
+
+function PdfIntakeIcon({ condition }: { condition: IntakeCondition }) {
+  const stroke = "#111111";
+  switch (condition) {
+    case "ayunas":
+      return (
+        <Svg width={11} height={11} viewBox="0 0 20 20">
+          <Circle cx="10" cy="10" r="7" stroke={stroke} strokeWidth={2} fill="none" />
+          <Path d="M10 6 V10 L13 12" stroke={stroke} strokeWidth={2} fill="none" />
+        </Svg>
+      );
+    case "con_alimentos":
+      return (
+        <Svg width={11} height={11} viewBox="0 0 20 20">
+          <Line x1="6.5" y1="3.5" x2="6.5" y2="16.5" stroke={stroke} strokeWidth={1.9} />
+          <Path
+            d="M4.5 3.5 V7.5 C4.5 8.8 5.4 9.5 6.5 9.5 C7.6 9.5 8.5 8.8 8.5 7.5 V3.5"
+            stroke={stroke}
+            strokeWidth={1.9}
+            fill="none"
+          />
+          <Path
+            d="M13.5 3.5 V16.5 M13.5 3.5 C15.4 4.4 15.8 6.8 15.5 10 H13.5"
+            stroke={stroke}
+            strokeWidth={1.9}
+            fill="none"
+          />
+        </Svg>
+      );
+    case "antes_de_dormir":
+      return (
+        <Svg width={11} height={11} viewBox="0 0 20 20">
+          <Path
+            d="M15.8 12.2 A5.8 5.8 0 0 1 7.8 4.2 A5.8 5.8 0 1 0 15.8 12.2 Z"
+            stroke={stroke}
+            strokeWidth={1.5}
+            fill="#111111"
+          />
+        </Svg>
+      );
+    case "indistinto":
+      return null;
+  }
+}
+
+function truncateAlertText(text: string, maxChars = 150): string {
+  const normalized = text.trim().replace(/\s+/g, " ");
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, maxChars - 3).trimEnd()}...`;
 }
 
 function PdfKairosMark() {
@@ -116,9 +151,7 @@ const styles = StyleSheet.create({
     fontFamily: "KairosSans",
     backgroundColor: "#FFFFFF",
     color: "#111111",
-    paddingTop: 20,
-    paddingBottom: 18,
-    paddingHorizontal: 22,
+    padding: 24,
     flexDirection: "column",
     justifyContent: "space-between",
   },
@@ -154,18 +187,18 @@ const styles = StyleSheet.create({
     color: "#000000",
   },
   allergyStrip: {
-    marginTop: 4,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    marginTop: 5,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
     borderWidth: 1.5,
     borderColor: "#111111",
-    backgroundColor: "#F4F4F4",
+    backgroundColor: "#111111",
     alignSelf: "flex-start",
   },
   allergyText: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: 700,
-    color: "#000000",
+    color: "#FFFFFF",
   },
   emergencyBox: {
     width: 226,
@@ -253,20 +286,28 @@ const styles = StyleSheet.create({
     color: "#111111",
   },
   colMeds: {
-    flexGrow: 1,
-    flexShrink: 1,
+    flex: 1,
+    flexBasis: 0,
     paddingRight: 10,
   },
   medItem: {
     marginBottom: 3,
   },
+  instructionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 1.5,
+  },
   medInstruction: {
-    fontSize: 10.5,
-    color: "#222222",
-    marginTop: 1,
+    fontSize: 13,
+    color: "#111111",
+    flex: 1,
+    flexBasis: 0,
   },
   colCheckboxes: {
     width: 170,
+    flexShrink: 0,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -314,8 +355,8 @@ const styles = StyleSheet.create({
     color: "#000000",
   },
   alertItem: {
-    fontSize: 9.5,
-    lineHeight: 1.3,
+    fontSize: 10.5,
+    lineHeight: 1.25,
     marginBottom: 2,
     color: "#111111",
   },
@@ -328,15 +369,17 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   disclaimerText: {
-    fontSize: 7.8,
+    fontSize: 9,
     color: "#222222",
-    flexGrow: 1,
+    flex: 1,
+    flexBasis: 0,
     paddingRight: 10,
   },
   dateText: {
-    fontSize: 7.8,
+    fontSize: 9,
     fontWeight: 700,
     color: "#222222",
+    flexShrink: 0,
   },
 });
 
@@ -345,11 +388,18 @@ export function buildFridgeScheduleDocument(plan: CarePlan) {
 }
 
 export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
-  ensurePdfFonts();
+  ensureKairosPdfFonts();
 
-  const compact = plan.medications.length > 6 || plan.schedule.length > 5;
+  const totalMedRows = plan.schedule.reduce((sum, dose) => sum + dose.medications.length, 0);
+  const compact =
+    totalMedRows > 6 ||
+    plan.schedule.length > 5 ||
+    (plan.interactions.length > 1 && totalMedRows > 4);
   const primaryFontSize = compact ? 16 : 19;
   const timeFontSize = compact ? 16 : 20;
+  const instructionFontSize = compact ? 11.5 : 13;
+  const alertFontSize = compact ? 10 : 10.5;
+  const medById = new Map(plan.medications.map((med) => [med.id, med]));
 
   const topAlerts = [...plan.interactions]
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
@@ -414,7 +464,10 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
                 wrap={false}
                 style={[
                   styles.doseRow,
-                  { borderLeftColor: BLOCK_PRINT_ACCENT[dose.block] },
+                  {
+                    borderLeftColor: BLOCK_PRINT_ACCENT[dose.block],
+                    paddingVertical: compact ? 4.5 : 6,
+                  },
                 ]}
               >
                 <View style={styles.colTime}>
@@ -428,24 +481,33 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
                 </View>
 
                 <View style={styles.colMeds}>
-                  {dose.medications.map((med, idx) => (
-                    <View
-                      key={`${dose.id}-${med.medicationId}-${idx}`}
-                      style={idx < dose.medications.length - 1 ? styles.medItem : undefined}
-                    >
-                      <Text
-                        style={{
-                          fontSize: primaryFontSize,
-                          fontWeight: 700,
-                          color: "#000000",
-                          lineHeight: 1.15,
-                        }}
+                  {dose.medications.map((med, idx) => {
+                    const condition: IntakeCondition =
+                      medById.get(med.medicationId)?.intakeCondition ?? "indistinto";
+                    return (
+                      <View
+                        key={`${dose.id}-${med.medicationId}-${idx}`}
+                        style={idx < dose.medications.length - 1 ? styles.medItem : undefined}
                       >
-                        {med.name} · {med.dosage}
-                      </Text>
-                      <Text style={styles.medInstruction}>{med.instruction}</Text>
-                    </View>
-                  ))}
+                        <Text
+                          style={{
+                            fontSize: primaryFontSize,
+                            fontWeight: 700,
+                            color: "#000000",
+                            lineHeight: 1.15,
+                          }}
+                        >
+                          {med.name} · {med.dosage}
+                        </Text>
+                        <View style={styles.instructionRow}>
+                          <PdfIntakeIcon condition={condition} />
+                          <Text style={[styles.medInstruction, { fontSize: instructionFontSize }]}>
+                            {med.instruction}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
                 </View>
 
                 <View style={styles.colCheckboxes}>
@@ -459,7 +521,7 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
 
           {plan.prnMedications && plan.prnMedications.length > 0 && (
             <View style={styles.prnBox}>
-              <Text style={styles.prnTitle}>SOLO SEGÚN NECESIDAD (SIN HORARIO FIJO)</Text>
+              <Text style={styles.prnTitle}>SOLO CUANDO SE NECESITE (SIN HORARIO FIJO)</Text>
               {plan.prnMedications.map((med) => (
                 <Text key={med.id} style={styles.prnLine}>
                   • {med.brandName} ({med.dosage}){med.notes ? ` — ${med.notes}` : ""}
@@ -476,13 +538,13 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
             </Text>
             {topAlerts.length > 0 ? (
               topAlerts.map((alert) => (
-                <Text key={alert.id} style={styles.alertItem}>
+                <Text key={alert.id} style={[styles.alertItem, { fontSize: alertFontSize }]}>
                   [{alert.severity.toUpperCase()}] {alert.drugsInvolved[0]} + {alert.drugsInvolved[1]}:{" "}
-                  {alert.summaryForDoctor}
+                  {truncateAlertText(alert.summaryForDoctor, 150)}
                 </Text>
               ))
             ) : (
-              <Text style={styles.alertItem}>
+              <Text style={[styles.alertItem, { fontSize: alertFontSize }]}>
                 No se encontraron alertas de interacción entre estos medicamentos en las etiquetas openFDA consultadas. Confirme siempre cualquier cambio con su médico.
               </Text>
             )}

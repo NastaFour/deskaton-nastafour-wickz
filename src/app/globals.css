@@ -12,10 +12,10 @@
 
   --text-primary: oklch(0.205 0.014 58);
   --text-secondary: oklch(0.435 0.016 62);
-  --text-muted: oklch(0.555 0.014 64);
+  --text-muted: oklch(0.49 0.014 64);
 
   --border-subtle: oklch(0.875 0.014 75);
-  --border-strong: oklch(0.68 0.018 68);
+  --border-strong: oklch(0.60 0.018 68);
 
   --accent-primary: oklch(0.43 0.095 186);
   --accent-hover: oklch(0.37 0.095 186);
@@ -102,6 +102,21 @@
   :focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
+  }
+
+  button,
+  a,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 1rem;
+    }
   }
 }
 
