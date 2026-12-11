@@ -5,34 +5,9 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { selectSingleIngredientLabel, type SingleIngredientLabel } from "../src/core/openfda";
 
-interface RawOpenFdaResult {
-  set_id?: string;
-  effective_time?: string;
-  drug_interactions?: string[];
-  boxed_warning?: string[];
-  warnings_and_cautions?: string[];
-  warnings?: string[];
-  ask_doctor_or_pharmacist?: string[];
-  ask_doctor?: string[];
-  openfda?: {
-    generic_name?: string[];
-    substance_name?: string[];
-    pharm_class_epc?: string[];
-  };
-}
-
-interface SnapshotEntry {
-  genericName: string;
-  labelGenericName: string;
-  substanceNames: string[];
-  setId: string;
-  effectiveTime: string;
-  sourceUrl: string;
-  pharmClassEpc: string[];
-  drugInteractions: string;
-  warnings: string;
-}
+type RawOpenFdaResultList = Parameters<typeof selectSingleIngredientLabel>[0];
 
 const GERIATRIC_DRUGS = [
   "losartan",
@@ -116,51 +91,7 @@ function collapseText(chunks: string[] | undefined, maxLen: number, preserveClin
   return `${head} … ${tail}`.slice(0, maxLen);
 }
 
-function isComboName(name: string): boolean {
-  const upper = name.toUpperCase();
-  return (
-    upper.includes(" AND ") ||
-    upper.includes(",") ||
-    upper.includes("/") ||
-    upper.includes(" WITH ") ||
-    upper.includes(";")
-  );
-}
-
-function scoreCandidate(result: RawOpenFdaResult, targetDrug: string): number {
-  const openfda = result.openfda;
-  const genericNames = openfda?.generic_name ?? [];
-  const substances = openfda?.substance_name ?? [];
-  const primaryGeneric = genericNames[0] ?? "";
-
-  if (!result.set_id) return -1;
-  if (substances.length > 1) return -1;
-  if (primaryGeneric && isComboName(primaryGeneric)) return -1;
-  if (substances.some((s) => isComboName(s))) return -1;
-
-  const targetLower = targetDrug.toLowerCase();
-  const genericLower = primaryGeneric.toLowerCase();
-  const substanceMatch = substances.some((s) => s.toLowerCase().includes(targetLower));
-
-  let score = 0;
-  if (genericLower === targetLower) score += 50;
-  else if (genericLower.startsWith(targetLower)) score += 35;
-  else if (genericLower.includes(targetLower)) score += 20;
-  else if (substanceMatch) score += 15;
-  else return -1;
-
-  if (substances.length === 1) score += 20;
-  if ((openfda?.pharm_class_epc?.length ?? 0) > 0) score += 20;
-  const interactionLen = (result.drug_interactions ?? []).join(" ").length;
-  if (interactionLen > 1500) score += 40;
-  else if (interactionLen > 500) score += 25;
-  else if (interactionLen > 0) score += 10;
-
-  if (result.effective_time) score += 5;
-  return score;
-}
-
-async function fetchOpenFdaQuery(searchExpr: string, apiKey?: string): Promise<RawOpenFdaResult[]> {
+async function fetchOpenFdaQuery(searchExpr: string, apiKey?: string): Promise<RawOpenFdaResultList> {
   const params = new URLSearchParams({
     search: searchExpr,
     limit: "10",
@@ -176,24 +107,11 @@ async function fetchOpenFdaQuery(searchExpr: string, apiKey?: string): Promise<R
   if (!res.ok) {
     throw new Error(`openFDA HTTP ${res.status} for ${searchExpr}`);
   }
-  const data = (await res.json()) as { results?: RawOpenFdaResult[] };
+  const data = (await res.json()) as { results?: RawOpenFdaResultList };
   return data.results ?? [];
 }
 
-function pickBestCandidate(results: RawOpenFdaResult[], drug: string): RawOpenFdaResult | null {
-  let best: RawOpenFdaResult | null = null;
-  let bestScore = -1;
-  for (const item of results) {
-    const score = scoreCandidate(item, drug);
-    if (score > bestScore) {
-      bestScore = score;
-      best = item;
-    }
-  }
-  return best;
-}
-
-async function harvestDrug(drug: string, apiKey?: string): Promise<SnapshotEntry | null> {
+async function harvestDrug(drug: string, apiKey?: string): Promise<SingleIngredientLabel | null> {
   const queries = [
     `openfda.generic_name:"${drug}" AND _exists_:drug_interactions`,
     `openfda.substance_name:"${drug}" AND _exists_:drug_interactions`,
@@ -202,28 +120,12 @@ async function harvestDrug(drug: string, apiKey?: string): Promise<SnapshotEntry
 
   for (const query of queries) {
     const results = await fetchOpenFdaQuery(query, apiKey);
-    const best = pickBestCandidate(results, drug);
-    if (best && best.set_id) {
-      const substances = Array.from(
-        new Set((best.openfda?.substance_name ?? [drug]).map((s) => s.toLowerCase().trim())),
-      );
-      const warningChunks = [
-        ...(best.boxed_warning ?? []),
-        ...(best.warnings_and_cautions ?? []),
-        ...(best.ask_doctor_or_pharmacist ?? []),
-        ...(best.ask_doctor ?? []),
-        ...(best.warnings ?? []),
-      ];
+    const selected = selectSingleIngredientLabel(results, drug);
+    if (selected) {
       return {
-        genericName: drug.toLowerCase(),
-        labelGenericName: best.openfda?.generic_name?.[0] ?? drug.toUpperCase(),
-        substanceNames: substances,
-        setId: best.set_id,
-        effectiveTime: best.effective_time ?? "",
-        sourceUrl: `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=${encodeURIComponent(best.set_id)}`,
-        pharmClassEpc: Array.from(new Set(best.openfda?.pharm_class_epc ?? [])),
-        drugInteractions: collapseText(best.drug_interactions, MAX_INTERACTIONS_CHARS, true),
-        warnings: collapseText(warningChunks, MAX_WARNINGS_CHARS),
+        ...selected,
+        drugInteractions: collapseText([selected.drugInteractions], MAX_INTERACTIONS_CHARS, true),
+        warnings: collapseText([selected.warnings], MAX_WARNINGS_CHARS),
       };
     }
   }
@@ -237,7 +139,7 @@ function sleep(ms: number): Promise<void> {
 
 async function main(): Promise<void> {
   const apiKey = process.env.OPENFDA_API_KEY?.trim() || undefined;
-  const drugs: Record<string, SnapshotEntry> = {};
+  const drugs: Record<string, SingleIngredientLabel> = {};
   const missing: string[] = [];
 
   for (const drug of GERIATRIC_DRUGS) {

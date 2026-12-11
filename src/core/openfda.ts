@@ -364,7 +364,6 @@ export async function lookupOpenFdaLabel(
   ];
 
   let lastError: { httpStatus?: number; reason: string } | null = null;
-  let sawNotFound = false;
 
   for (const query of queries) {
     const params = new URLSearchParams({ search: query, limit: "10" });
@@ -378,7 +377,6 @@ export async function lookupOpenFdaLabel(
       });
 
       if (response.status === 404) {
-        sawNotFound = true;
         continue;
       }
 
@@ -399,7 +397,6 @@ export async function lookupOpenFdaLabel(
           sourceMode: "openfda_live",
         };
       }
-      sawNotFound = true;
     } catch (error) {
       lastError = {
         reason: error instanceof Error ? error.message : "Network error querying openFDA",
@@ -424,10 +421,6 @@ export async function lookupOpenFdaLabel(
       ...(lastError.httpStatus !== undefined ? { httpStatus: lastError.httpStatus } : {}),
       reason: lastError.reason,
     };
-  }
-
-  if (sawNotFound) {
-    return { status: "not_found" };
   }
 
   return { status: "not_found" };
