@@ -362,6 +362,9 @@ body {
   color: var(--deska-text);
 }
 
+.paper-week { flex: none; min-height: 44px; }
+.paper-summary { margin: 0; font-variant-numeric: tabular-nums; }
+
 .schedule-list,
 .alerts-list {
   list-style: none;

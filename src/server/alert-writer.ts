@@ -1,12 +1,13 @@
 /**
  * Grounded Spanish clinical alert writer with deterministic safety post-guard.
- * Translates real openFDA rawExcerpt text using Gemini 2.5 Flash (when GEMINI_API_KEY exists)
+ * Translates public openFDA excerpts using the configured Gemini model
  * or deterministic Spanish templates, strictly enforcing "Preguntar al médico: " and banning imperatives.
  */
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { buildSafeSpanishSummary, type RawInteractionMatch } from "@/core";
 import type { InteractionAlert } from "@/public";
+import { getGeminiModel } from "./gemini-client";
 
 export const DOCTOR_QUESTION_PREFIX = "Preguntar al médico: ";
 
@@ -94,7 +95,7 @@ export async function writeAlertSummaries(
       let timer: ReturnType<typeof setTimeout> | undefined;
       const response = await Promise.race([
         ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: getGeminiModel(),
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
             temperature: 0.1,

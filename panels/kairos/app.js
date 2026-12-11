@@ -1,16 +1,19 @@
 /**
  * Deska Community Panel controller for Kairos (SDK v8, network: []).
- * Binds shared DOM contract IDs, persists CarePlan and daily adherence in deska.storage,
- * runs 1s live countdown, and handles KRS1:/JSON paste, file import, and 1-click Demo loading.
+ * Daily completions and weekly paper observations have independent plan-scoped storage keys.
+ * Only the current selection may publish an asynchronous read or write into the panel.
  */
 (function initKairosPanel() {
   const PLAN_STORAGE_KEY = "kairos:carePlan";
-  const TAKEN_PREFIX = "kairos:taken:";
-
   const memoryFallback = new Map();
+  const pending = new Map();
+  let planChange = 0;
+  let appliedPlanChange = -1;
 
   const state = {
     plan: null,
+    planRef: null,
+    paper: null,
     takenDateKey: "",
     takenMap: {},
     toastTimer: null,
@@ -32,8 +35,10 @@
     return `${yyyy}-${mm}-${dd}`;
   }
 
-  function getTakenStorageKey(dateKey) {
-    return `${TAKEN_PREFIX}${dateKey}`;
+  function withStorageKey(key, operation) {
+    const next = (pending.get(key) || Promise.resolve()).catch(() => {}).then(operation);
+    pending.set(key, next);
+    return next.finally(() => { if (pending.get(key) === next) pending.delete(key); });
   }
 
   async function storageGet(key) {
@@ -43,11 +48,12 @@
     return memoryFallback.has(key) ? memoryFallback.get(key) : null;
   }
 
-  async function storageSet(key, value) {
+  async function storageSet(key, value, requireHost = false) {
     if (window.deska && window.deska.storage && typeof window.deska.storage.set === "function") {
       await window.deska.storage.set(key, value);
       return;
     }
+    if (requireHost) throw new Error("El almacenamiento de Deska no está disponible.");
     memoryFallback.set(key, value);
   }
 
@@ -98,23 +104,102 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
-  async function ensureTodayTakenMap() {
-    const todayKey = getLocalDateKey(new Date());
-    if (state.takenDateKey === todayKey) return;
-    state.takenDateKey = todayKey;
-    const saved = await storageGet(getTakenStorageKey(todayKey));
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-      state.takenMap = saved;
-    } else if (typeof saved === "string") {
-      try {
-        const parsed = JSON.parse(saved);
-        state.takenMap = parsed && typeof parsed === "object" ? parsed : {};
-      } catch {
-        state.takenMap = {};
-      }
-    } else {
-      state.takenMap = {};
+  function parseTakenMap(saved) {
+    if (typeof saved === "string") {
+      try { saved = JSON.parse(saved); } catch { return {}; }
     }
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  }
+
+  async function syncToday(doseId) {
+    const { plan, planRef } = state, takenDateKey = getLocalDateKey();
+    if (!plan) return { plan, takenDateKey, takenMap: {} };
+    const key = `kairos:taken:v2:${planRef}:${takenDateKey}`;
+    return withStorageKey(key, async () => {
+      let takenMap = parseTakenMap(await storageGet(key));
+      const alreadyTaken = doseId && Object.hasOwn(takenMap, doseId) && Boolean(takenMap[doseId]);
+      if (doseId && !alreadyTaken) {
+        takenMap = { ...takenMap, [doseId]: new Date().toISOString() };
+        await storageSet(key, takenMap);
+      }
+      if (plan === state.plan && takenDateKey === getLocalDateKey()) Object.assign(state, { takenMap, takenDateKey });
+      return { plan, takenDateKey, takenMap, alreadyTaken };
+    });
+  }
+
+  function hasPaperStorage() {
+    const storage = window.deska?.storage;
+    return typeof storage?.get === "function" && typeof storage.set === "function";
+  }
+
+  function showPaper(view, message) {
+    if (state.paper !== view) return;
+    if ($("paper-week")) $("paper-week").value = view.week;
+    if ($("paper-summary")) $("paper-summary").textContent = message;
+  }
+
+  async function accessPaper(view, candidate) {
+    const sheet = await view.sheet, writing = candidate !== undefined;
+    const key = `kairos:paper:v1:${sheet.planRef}:${sheet.weekStart}`;
+    return withStorageKey(key, async () => {
+      if (state.paper !== view) throw new Error("El plan o la semana seleccionados han cambiado.");
+      const value = writing ? candidate : await storageGet(key);
+      if (!writing && value == null) {
+        showPaper(view, "Sin registro de papel para esta semana.");
+        return;
+      }
+      const record = getCore().verifyWeeklyPaperRecord(sheet, !writing && typeof value === "string" ? JSON.parse(value) : value);
+      if (writing) {
+        try { await storageSet(key, record, true); } catch { throw new Error("No se pudo guardar el resumen en Deska."); }
+      }
+      const counts = getCore().countPaperMarks(record);
+      showPaper(view, `${counts.marked} de ${counts.total} casilleros marcados. En blanco: ${counts.blank}. Sin determinar: ${counts.unknown}. Las marcas no confirman una toma.`);
+      return { ok: true, planRef: sheet.planRef, weekStart: sheet.weekStart, ...counts };
+    });
+  }
+
+  async function readPaper(view) {
+    if (!view?.sheet) return;
+    try { await accessPaper(view); } catch { showPaper(view, "No se pudo leer el resumen de esta semana."); }
+  }
+
+  function selectPaperWeek(week) {
+    const { plan, planRef } = state, core = getCore();
+    if (!plan) return;
+    if (week !== undefined && !core.isPaperWeek(week)) {
+      $("paper-week").value = state.paper.week;
+      showToast("Selecciona el lunes de la semana de la hoja.");
+      return;
+    }
+    const view = { week: week || core.currentPaperWeek() };
+    state.paper = view;
+    if (!hasPaperStorage()) return showPaper(view, "Abre el panel en Deska para consultar o guardar un resumen.");
+    showPaper(view, "Buscando el resumen de la semana…");
+    const key = `kairos:paper-week:v1:${planRef}`;
+    view.sheet = withStorageKey(key, async () => {
+      if (week) await storageSet(key, week, true);
+      else {
+        const saved = await storageGet(key);
+        if (core.isPaperWeek(saved)) {
+          view.week = saved;
+          showPaper(view, "Buscando el resumen de la semana…");
+        }
+      }
+      return core.createPaperSheet(plan, view.week);
+    });
+    return readPaper(view);
+  }
+
+  async function recordWeeklyPaperSummary(text) {
+    if (!state.paper) await booted;
+    if (!state.paper) throw new Error("Carga primero el plan de la hoja.");
+    if (!hasPaperStorage() || !state.paper.sheet) throw new Error("Se necesita el almacenamiento de Deska para guardar el resumen.");
+    let value;
+    try {
+      if (typeof text !== "string") throw new Error();
+      value = JSON.parse(text);
+    } catch { throw new Error("El resumen de papel no tiene el formato esperado."); }
+    return accessPaper(state.paper, value);
   }
 
   function renderCountdownOnly() {
@@ -286,15 +371,30 @@
     renderAlertsList();
   }
 
+  async function activatePlan(plan, persist, sourceMessage, change = ++planChange) {
+    const planRef = plan && await getCore().getPaperPlanRef(plan);
+    const reads = await withStorageKey(PLAN_STORAGE_KEY, async () => {
+      if (change < appliedPlanChange) return null;
+      if (persist) {
+        if (plan) await storageSet(PLAN_STORAGE_KEY, plan);
+        else await storageDelete(PLAN_STORAGE_KEY);
+      }
+      appliedPlanChange = change;
+      Object.assign(state, { plan, planRef, takenMap: {}, takenDateKey: "", paper: null });
+      const paperRead = selectPaperWeek();
+      renderFullView();
+      return [syncToday(), paperRead];
+    });
+    if (reads) await Promise.all(reads);
+    if (change === appliedPlanChange) {
+      renderFullView();
+      if (sourceMessage && change === planChange) showToast(sourceMessage);
+    }
+    return plan;
+  }
+
   async function setPlan(plan, sourceMessage) {
-    const core = getCore();
-    const validated = core.CarePlanSchema.parse(plan);
-    state.plan = validated;
-    await storageSet(PLAN_STORAGE_KEY, validated);
-    await ensureTodayTakenMap();
-    renderFullView();
-    if (sourceMessage) showToast(sourceMessage);
-    return validated;
+    return activatePlan(getCore().CarePlanSchema.parse(plan), true, sourceMessage);
   }
 
   async function markDoseTaken(doseId) {
@@ -306,49 +406,29 @@
       return { ok: false, error: "unknown_dose_id" };
     }
 
-    await ensureTodayTakenMap();
-    const existing = state.takenMap[doseId];
-    if (existing) {
-      return {
-        ok: true,
-        alreadyTaken: true,
-        doseId,
-        takenAt: existing,
-        nextInfo: getCore().getNextDose(state.plan, state.takenMap, new Date()),
-      };
+    const { plan, takenMap, alreadyTaken, takenDateKey } = await syncToday(doseId);
+    if (!alreadyTaken && plan === state.plan && takenDateKey === getLocalDateKey()) {
+      renderFullView();
+      showToast(`Toma de las ${dose.time} marcada como completada.`);
     }
-
-    const takenAt = new Date().toISOString();
-    state.takenMap = { ...state.takenMap, [doseId]: takenAt };
-    await storageSet(getTakenStorageKey(state.takenDateKey), state.takenMap);
-    renderFullView();
-    showToast(`Toma de las ${dose.time} marcada como completada.`);
-
     return {
-      ok: true,
-      alreadyTaken: false,
-      doseId,
-      takenAt,
-      nextInfo: getCore().getNextDose(state.plan, state.takenMap, new Date()),
+      ok: true, alreadyTaken, doseId, takenAt: takenMap[doseId],
+      nextInfo: getCore().getNextDose(plan, takenMap, new Date()),
     };
   }
 
   async function importRawText(rawText) {
+    const change = ++planChange;
     const core = getCore();
-    const plan = await core.decodePlanToken(rawText);
-    await setPlan(plan, `Plan de ${plan.patient.name} cargado en Kairos.`);
+    const plan = await core.decodePlanToken(await rawText);
+    await activatePlan(plan, true, `Plan de ${plan.patient.name} cargado en Kairos.`, change);
     const tokenInput = $("input-paste-token");
-    if (tokenInput) tokenInput.value = "";
-  }
-
-  async function resetPlan() {
-    state.plan = null;
-    await storageDelete(PLAN_STORAGE_KEY);
-    renderFullView();
-    showToast("Plan eliminado del panel.");
+    if (tokenInput && change === planChange) tokenInput.value = "";
   }
 
   function bindDomEvents() {
+    const week = $("paper-week");
+    if (week) week.addEventListener("change", () => selectPaperWeek(week.value));
     const loadDemoBtn = $("btn-load-demo");
     if (loadDemoBtn) {
       loadDemoBtn.addEventListener("click", async () => {
@@ -379,8 +459,7 @@
         const file = event.target && event.target.files && event.target.files[0];
         if (!file) return;
         try {
-          const text = await file.text();
-          await importRawText(text);
+          await importRawText(file.text());
         } catch (err) {
           showToast(err instanceof Error ? err.message : "Archivo JSON de Kairos inválido.");
         } finally {
@@ -401,7 +480,7 @@
     const resetBtn = $("btn-reset-plan");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
-        void resetPlan();
+        void activatePlan(null, true, "Plan eliminado del panel.");
       });
     }
 
@@ -426,16 +505,15 @@
 
   window.KairosPanel = {
     getState: async () => {
-      await ensureTodayTakenMap();
-      return {
-        plan: state.plan,
-        takenMap: { ...state.takenMap },
-        takenDateKey: state.takenDateKey,
-      };
+      if (!state.plan) await booted;
+      let snapshot;
+      do { snapshot = await syncToday(); } while (snapshot.plan !== state.plan || snapshot.takenDateKey !== getLocalDateKey());
+      return { plan: snapshot.plan, takenMap: { ...snapshot.takenMap }, takenDateKey: snapshot.takenDateKey };
     },
     setPlan,
     markDoseTaken,
-    refresh: renderFullView,
+    recordWeeklyPaperSummary,
+    refresh: async () => { await Promise.all([syncToday(), readPaper(state.paper)]); renderFullView(); },
     showToast,
   };
 
@@ -450,26 +528,21 @@
       }
     }
 
-    const savedPlan = await storageGet(PLAN_STORAGE_KEY);
-    if (savedPlan) {
-      try {
-        const parsedPlan =
-          typeof savedPlan === "string"
-            ? await getCore().decodePlanToken(savedPlan)
-            : getCore().CarePlanSchema.parse(savedPlan);
-        state.plan = parsedPlan;
-      } catch {
-        state.plan = null;
+    try {
+      const saved = await storageGet(PLAN_STORAGE_KEY);
+      if (saved && appliedPlanChange < 0) {
+        const plan = typeof saved === "string" ? await getCore().decodePlanToken(saved) : getCore().CarePlanSchema.parse(saved);
+        await activatePlan(plan, false, undefined, 0);
       }
+    } catch {
+      showToast("No se pudo abrir el plan guardado.");
     }
-
-    await ensureTodayTakenMap();
     renderFullView();
 
     state.tickTimer = setInterval(async () => {
       const todayKey = getLocalDateKey(new Date());
-      if (state.takenDateKey !== todayKey) {
-        await ensureTodayTakenMap();
+      if (state.plan && state.takenDateKey !== todayKey) {
+        await syncToday();
         renderFullView();
       } else {
         renderCountdownOnly();
@@ -477,11 +550,7 @@
     }, 1000);
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      void bootstrap();
-    });
-  } else {
-    void bootstrap();
-  }
+  const booted = document.readyState === "loading"
+    ? new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve)).then(bootstrap)
+    : bootstrap();
 })();

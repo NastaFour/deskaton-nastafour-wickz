@@ -29,12 +29,12 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function downloadFridgeSchedulePdf(plan: CarePlan): Promise<void> {
+export async function downloadFridgeSchedulePdf(plan: CarePlan, weekStart?: string): Promise<void> {
   const [{ pdf }, { buildFridgeScheduleDocument }] = await Promise.all([
     import("@react-pdf/renderer"),
     import("./FridgeSchedulePdf"),
   ]);
-  const blob = await pdf(buildFridgeScheduleDocument(plan)).toBlob();
+  const blob = await pdf(await buildFridgeScheduleDocument(plan, weekStart)).toBlob();
   const slug = slugifyFilePart(plan.patient.name);
   triggerBrowserDownload(blob, `kairos-horario-refrigerador-${slug}.pdf`);
 }

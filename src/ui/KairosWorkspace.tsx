@@ -39,6 +39,7 @@ const EMPTY_DRAFT: IntakeDraft = {
     bedtime: "22:00",
   },
   photos: [],
+  fictionalMaterialsConsent: false,
 };
 
 export function KairosWorkspace() {
@@ -47,6 +48,7 @@ export function KairosWorkspace() {
   const [pipelineStep, setPipelineStep] = useState<PipelineStep>("extract");
   const [pipelineError, setPipelineError] = useState<string | null>(null);
   const [extractWarnings, setExtractWarnings] = useState<string[]>([]);
+  const [ocrMode, setOcrMode] = useState<ExtractResponse["ocrMode"] | null>(null);
   const [deduplicatedCount, setDeduplicatedCount] = useState(0);
 
   const [plan, setPlan] = useState<CarePlan | null>(null);
@@ -87,12 +89,16 @@ export function KairosWorkspace() {
     setRecheckError(null);
     setExtractWarnings([]);
     setDeduplicatedCount(0);
+    setOcrMode(null);
+    setPlan(null);
 
     try {
       const extractRes = await fetch("/api/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          liveOcr: submittedDraft.photos.some((photo) => !photo.isDemo),
+          fictionalMaterialsConsent: submittedDraft.fictionalMaterialsConsent,
           images: submittedDraft.photos.map((photo) => ({
             mimeType: photo.mimeType,
             base64: photo.base64,
@@ -116,6 +122,7 @@ export function KairosWorkspace() {
 
       setExtractWarnings(extracted.warnings ?? []);
       setDeduplicatedCount(extracted.deduplicatedCount ?? 0);
+      setOcrMode(extracted.ocrMode);
 
       setPipelineStep("interactions");
       const interactionsRes = await fetch("/api/interactions", {
@@ -317,6 +324,9 @@ export function KairosWorkspace() {
         </button>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-fg-secondary">
+          <span className="rounded-full bg-surface-elevated px-3 py-1">
+            {ocrMode === "demo_cached_capture" ? "Muestra: lectura guardada" : "Lectura con Gemini"}
+          </span>
           {deduplicatedCount > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-accent-primary">
               <Info className="size-3.5" aria-hidden="true" />

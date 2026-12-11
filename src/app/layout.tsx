@@ -26,9 +26,9 @@ const kairosSans = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Kairos — Kit Operativo de Medicación para Familias",
+  title: "Kairos — Cuaderno de cuidado familiar",
   description:
-    "Transforma fotografías de cajas y recetas en horarios claros para el refrigerador, alertas verificadas en openFDA, tarjeta de emergencia y calendario familiar.",
+    "Una hoja de refrigerador para las familias que se turnan en el cuidado. Revisa qué casilleros quedaron marcados y qué conviene preguntar en la próxima consulta.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

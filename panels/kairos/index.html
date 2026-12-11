@@ -119,6 +119,14 @@
           <ul id="schedule-list" class="schedule-list"></ul>
         </section>
 
+        <section class="section-card" aria-labelledby="paper-title">
+          <h2 id="paper-title" class="section-title">Marcas de la hoja de papel</h2>
+          <label for="paper-week" class="field-label">Semana de la hoja (lunes)</label>
+          <input id="paper-week" class="text-input paper-week" type="date" min="0001-01-01" step="7" aria-describedby="paper-help" />
+          <p id="paper-help" class="empty-lead">Selecciona el lunes impreso antes de pedir a Dex que guarde el resumen de esa semana.</p>
+          <p id="paper-summary" class="paper-summary" role="status" aria-live="polite"></p>
+        </section>
+
         <section class="section-card">
           <div class="section-header">
             <h2 class="section-title">Preguntar al médico (openFDA)</h2>

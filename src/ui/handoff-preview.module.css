@@ -1,0 +1,31 @@
+.sheet {
+  position: relative;
+  margin: 0;
+  min-width: 0;
+  padding: clamp(1.15rem, 4vw, 2.2rem);
+  color: var(--text-primary);
+  background: var(--surface-card);
+  border-top: .4rem solid var(--accent-primary);
+  border-radius: .25rem .25rem 1.1rem .25rem;
+  box-shadow: 0 .25rem 0 var(--surface-elevated);
+}
+.binding {
+  position: absolute;
+  inset: .8rem 1.1rem auto auto;
+  width: 2.4rem;
+  height: .5rem;
+  background: radial-gradient(circle, var(--surface-elevated) .18rem, transparent .2rem) 0 0 / .8rem .5rem;
+}
+.eyebrow { color: var(--accent-primary); font-size: .75rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+.grid { width: 100%; margin: 1rem 0; border-collapse: collapse; font-size: clamp(.75rem, 2.3vw, .9rem); }
+.grid th, .grid td { padding: .3rem 0; text-align: center; }
+.grid th[scope="row"] { text-align: start; padding-inline-end: .25rem; }
+.grid thead { color: var(--text-secondary); }
+.grid abbr { text-decoration: none; }
+.box { display: inline-grid; place-content: center; width: 1.16rem; height: 1.16rem; border: 1.5px solid var(--border-strong); border-radius: .22rem; color: var(--accent-primary); font-size: 1.2rem; font-weight: 800; line-height: 1; vertical-align: middle; }
+.box[data-editable] { outline: .16rem solid var(--accent-primary); outline-offset: 2px; }
+.tally { font-variant-numeric: tabular-nums; font-weight: 750; }
+.toggle { min-height: 44px; margin-top: .6rem; padding: .5rem .85rem; color: var(--accent-primary); background: var(--accent-soft); border-radius: .55rem; font-weight: 700; cursor: pointer; }
+.toggle:hover, .toggle[aria-pressed="true"] { background: var(--accent-primary); color: var(--accent-foreground); }
+.toggle:focus-visible { outline: .2rem solid var(--accent-primary); outline-offset: 3px; }
+@media print { .sheet { display: none; } }

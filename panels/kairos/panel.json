@@ -21,7 +21,7 @@
     }
   },
   "agent": {
-    "summary": "Tracks an active family medication care plan, live countdown to the next dose, daily adherence state, and checks drug interactions against verified openFDA labels.",
+    "summary": "Consulta el plan activo, la próxima toma y las interacciones openFDA. Registra por separado las tomas digitales de hoy y las marcas semanales de una hoja de papel.",
     "actions": [
       {
         "name": "check_drug_interactions",
@@ -73,6 +73,16 @@
             }
           },
           "required": ["dose_id"]
+        }
+      },
+      {
+        "name": "record_weekly_paper_summary",
+        "description": "Pide que se abra el plan de la hoja y se seleccione su lunes en el panel. Envía en summary_json el texto del resumen verificado que se copió de la web de Kairos, sin alterarlo ni añadir fotos, nombres, medicamentos o correos. Para consultar el resultado, vuelve a abrir el panel. Las marcas no confirman una toma.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": { "summary_json": { "type": "string" } },
+          "required": ["summary_json"]
         }
       }
     ]

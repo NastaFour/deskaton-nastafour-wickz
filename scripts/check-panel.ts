@@ -5,6 +5,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 
 interface PanelAction {
   name: string;
@@ -81,22 +82,26 @@ async function main(): Promise<void> {
   );
 
   const actions = manifest.agent?.actions ?? [];
-  assert(actions.length === 3, `Expected 3 agent.actions, got ${actions.length}`);
-
-  const expectedNames = ["check_drug_interactions", "get_next_dose", "mark_dose_taken"];
-  for (const name of expectedNames) {
+  assert(actions.length === 4, `Expected 4 agent.actions, got ${actions.length}`);
+  const kinds = { check_drug_interactions: "read", get_next_dose: "read", mark_dose_taken: "write", record_weekly_paper_summary: "write" };
+  for (const [name, kind] of Object.entries(kinds)) {
     const action = actions.find((a) => a.name === name);
     assert(action, `Missing required MCP action: ${name}`);
     assert(!("output" in action!), `Action '${name}' must NOT declare forbidden 'output' key`);
     assert(
-      action!.kind === "read" || action!.kind === "write",
-      `Action '${name}' has invalid kind: ${action!.kind}`,
+      action!.kind === kind,
+      `Action '${name}' must have kind '${kind}'`,
     );
     assert(
       action!.input && action!.input.type === "object",
       `Action '${name}' input schema must be type 'object'`,
     );
   }
+
+  const paper = actions.find(a => a.name === "record_weekly_paper_summary")!.input;
+  const summary = paper.properties?.summary_json as { type?: string } | undefined;
+  assert(summary?.type === "string" && Object.keys(paper.properties ?? {}).length === 1 &&
+    paper.required?.length === 1 && paper.required[0] === "summary_json", "Paper write must require only summary_json (string)");
 
   const checkAction = actions.find((a) => a.name === "check_drug_interactions")!;
   const medsProp = checkAction.input.properties?.medications as { minItems?: number } | undefined;
@@ -117,6 +122,10 @@ async function main(): Promise<void> {
 
   const bundleSource = await fs.readFile(path.join(panelDir, "core.bundle.js"), "utf8");
   assert(bundleSource.includes("KairosCore"), "core.bundle.js must expose KairosCore global");
+  const core = runInNewContext(`${bundleSource}\nKairosCore`, { TextEncoder, TextDecoder }, { timeout: 2000 });
+  for (const name of ["getPaperPlanRef", "currentPaperWeek", "isPaperWeek", "createPaperSheet", "parseWeeklyPaperRecord", "verifyWeeklyPaperRecord", "countPaperMarks"]) {
+    assert(typeof core[name] === "function", `core.bundle.js is missing KairosCore.${name}`);
+  }
   assert(
     bundleSource.length < 2_000_000,
     `core.bundle.js unexpectedly large (${bundleSource.length} bytes)`,
@@ -147,7 +156,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `[OK] panels/kairos manifest, DOM/CSS contract, & runtime verified (sdk=8, network=[], actions=3, bundle=${Math.round(bundleSource.length / 1024)} KB)`,
+    `[OK] panels/kairos manifest, DOM/CSS contract & bundle exports verified (sdk=8, network=[], actions=4, bundle=${Math.round(bundleSource.length / 1024)} KB)`,
   );
   console.log(`[OK] All panel UI assets present: ${uiFiles.join(", ")}`);
 }

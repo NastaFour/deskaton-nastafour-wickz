@@ -4,6 +4,7 @@
  * and mounts the interactive KairosWorkspace client flow.
  */
 import { CLINICAL_DISCLAIMER } from "@/public";
+import { HandoffPreview } from "@/ui/HandoffPreview";
 import { KairosEmblem } from "@/ui/icons";
 import { KairosWorkspace } from "@/ui/KairosWorkspace";
 
@@ -19,30 +20,36 @@ export default function HomePage() {
                 Kairos
               </p>
               <p className="mt-1 text-xs font-bold text-fg-secondary">
-                Kit Operativo de Medicación Familiar
+                Cuaderno de cuidado familiar
               </p>
             </div>
           </div>
 
           <span className="hidden rounded-full border border-border-subtle bg-surface-canvas px-3.5 py-1.5 text-xs font-bold text-fg-secondary sm:inline-flex">
-            Sin cuenta ni registro · Datos en tu dispositivo
+            Sin cuenta ni registro
           </span>
         </div>
       </header>
 
       <main className="mx-auto flex max-w-5xl flex-col gap-8 px-5 py-8 sm:px-8 sm:py-10">
-        <section className="flex flex-col gap-3">
-          <h1 className="kairos-display max-w-3xl text-3xl font-bold leading-tight tracking-tight text-fg-primary sm:text-4xl">
-            Claridad diaria para el cuidado de medicamentos en casa
-          </h1>
-          <p className="max-w-2xl text-base leading-relaxed text-fg-secondary">
-            Sube fotografías de las cajas o recetas, indica los horarios de comida y obtén en
-            segundos un horario grande para el refrigerador, alertas verificadas en openFDA,
-            tarjeta de emergencia y seguimiento en Deska.
-          </p>
+        <section aria-labelledby="handoff-heading" className="grid items-center gap-8 py-3 sm:py-6 md:grid-cols-[1.1fr_1fr]">
+          <div>
+            <p className="mb-3 text-sm font-bold tracking-wide text-accent-primary">Para familias que se turnan en el cuidado</p>
+            <h1 id="handoff-heading" className="kairos-display max-w-xl text-4xl font-bold leading-[1.04] tracking-tight text-fg-primary sm:text-5xl">
+              Cambia el turno.<br />La semana queda en papel.
+            </h1>
+            <p className="mt-4 max-w-md text-lg leading-relaxed text-fg-secondary">
+              Una persona marca la hoja del refrigerador. Quien sigue puede ver qué quedó marcado y qué falta preguntar, sin reconstruir la semana por mensajes.
+            </p>
+            <a href="#crear-hoja" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-accent-primary px-5 py-3 font-bold text-accent-foreground hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-primary">Crear una hoja</a>
+            <p className="mt-2 text-xs text-fg-secondary">Para probar el prototipo, utiliza material ficticio, sin datos personales.</p>
+          </div>
+          <HandoffPreview />
         </section>
 
-        <KairosWorkspace />
+        <section id="crear-hoja" tabIndex={-1} aria-label="Espacio de trabajo de Kairos" className="scroll-mt-5">
+          <KairosWorkspace />
+        </section>
       </main>
 
       <footer className="mt-12 border-t border-border-subtle bg-surface-card/70">
