@@ -30,10 +30,17 @@ var KairosCore = (() => {
     buildSchedule: () => buildSchedule,
     checkInteractionsCore: () => checkInteractionsCore,
     checkInteractionsFromSnapshotSync: () => checkInteractionsFromSnapshotSync,
+    countPaperMarks: () => countPaperMarks,
+    createPaperSheet: () => createPaperSheet,
+    currentPaperWeek: () => currentPaperWeek,
     decodePlanToken: () => decodePlanToken,
     encodePlanToken: () => encodePlanToken,
     getNextDose: () => getNextDose,
-    normalizeIngredientName: () => normalizeIngredientName
+    getPaperPlanRef: () => getPaperPlanRef,
+    isPaperWeek: () => isPaperWeek,
+    normalizeIngredientName: () => normalizeIngredientName,
+    parseWeeklyPaperRecord: () => parseWeeklyPaperRecord,
+    verifyWeeklyPaperRecord: () => verifyWeeklyPaperRecord
   });
 
   // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
@@ -19852,12 +19859,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   });
   var ExtractRequestSchema = external_exports.object({
     images: external_exports.array(UploadedImageSchema).min(1).max(6),
-    liveOcr: external_exports.boolean().optional().default(false)
+    liveOcr: external_exports.boolean().optional().default(false),
+    fictionalMaterialsConsent: external_exports.boolean().optional()
   });
   var ExtractResponseSchema = external_exports.object({
-    medications: external_exports.array(MedicationItemSchema),
+    medications: external_exports.array(MedicationItemSchema).min(1),
     deduplicatedCount: external_exports.number().int().min(0),
-    ocrMode: external_exports.enum(["gemini_live", "demo_cached_capture", "demo_fallback"]),
+    ocrMode: external_exports.enum(["gemini_live", "demo_cached_capture"]),
     warnings: external_exports.array(external_exports.string())
   });
   var InteractionDrugInputSchema = external_exports.object({
@@ -20327,6 +20335,97 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       throw new Error("El contenido del plan Kairos no es un JSON v\xE1lido.");
     }
     return CarePlanSchema.parse(parsed);
+  }
+
+  // src/core/paper-sheet.ts
+  function isPaperWeek(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const day = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
+    return day.getUTCDay() === 1 && day.toISOString().slice(0, 10) === value;
+  }
+  function currentPaperWeek(date5 = /* @__PURE__ */ new Date()) {
+    const monday = /* @__PURE__ */ new Date(0);
+    monday.setUTCFullYear(date5.getFullYear(), date5.getMonth(), date5.getDate());
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    const value = monday.toISOString().slice(0, 10);
+    if (!isPaperWeek(value)) throw new RangeError("La fecha no corresponde a una semana v\xE1lida.");
+    return value;
+  }
+  function validateRevision(plan) {
+    const revision = CarePlanSchema.parse(plan);
+    if (new Set(revision.schedule.map((dose) => dose.id)).size !== revision.schedule.length) {
+      throw new Error("El plan contiene identificadores de horario repetidos.");
+    }
+    return revision;
+  }
+  function canonicalKeys(_key, value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const record2 = value;
+    return Object.fromEntries(Object.keys(record2).sort().map((key) => [key, record2[key]]));
+  }
+  async function referenceFor({ generatedAt: _generated, schedule, ...revision }) {
+    const crypto = globalThis.crypto;
+    if (!crypto?.subtle || typeof TextEncoder === "undefined") {
+      throw new Error("No se puede generar la referencia del plan en este entorno.");
+    }
+    const fixedSchedule = schedule.map(({ takenToday: _taken, ...dose }) => dose);
+    const json2 = JSON.stringify({ ...revision, schedule: fixedSchedule }, canonicalKeys);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json2));
+    const prefix = new Uint8Array(digest, 0, 10);
+    const hex3 = Array.from(prefix, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `KP1-${hex3.toUpperCase()}`;
+  }
+  async function getPaperPlanRef(plan) {
+    return referenceFor(validateRevision(plan));
+  }
+  async function createPaperSheet(plan, weekStart) {
+    if (!isPaperWeek(weekStart)) throw new Error("La semana debe comenzar un lunes v\xE1lido (AAAA-MM-DD).");
+    const revision = validateRevision(plan);
+    return {
+      planRef: await referenceFor(revision),
+      weekStart,
+      rows: revision.schedule.map(({ id: doseId, time: time3 }, index) => ({
+        id: `R${String(index + 1).padStart(2, "0")}`,
+        doseId,
+        time: time3
+      }))
+    };
+  }
+
+  // src/core/paper-record.ts
+  function hasOnlyFields(value, fields) {
+    return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key));
+  }
+  function parseWeeklyPaperRecord(value) {
+    const invalid = () => new Error("El resumen de papel no tiene el formato esperado.");
+    if (!hasOnlyFields(value, ["schema", "planRef", "weekStart", "rows"]) || value.schema !== "kairos.paper.v1" || typeof value.planRef !== "string" || !/^KP1-[0-9A-F]{20}$/.test(value.planRef) || typeof value.weekStart !== "string" || !isPaperWeek(value.weekStart) || !Array.isArray(value.rows) || !value.rows.length) throw invalid();
+    const rows = Array.from(value.rows, (row, index) => {
+      const id = `R${String(index + 1).padStart(2, "0")}`;
+      if (!hasOnlyFields(row, ["id", "marks"]) || row.id !== id || typeof row.marks !== "string" || row.marks.length !== 7 || !/^[01?]+$/.test(row.marks)) throw invalid();
+      return { id, marks: row.marks };
+    });
+    return { schema: value.schema, planRef: value.planRef, weekStart: value.weekStart, rows };
+  }
+  function verifyWeeklyPaperRecord(sheet, value) {
+    const record2 = parseWeeklyPaperRecord(value);
+    if (record2.planRef !== sheet.planRef || record2.weekStart !== sheet.weekStart) {
+      throw new Error("La hoja no corresponde al plan y la semana seleccionados.");
+    }
+    if (record2.rows.length !== sheet.rows.length || record2.rows.some((r, i) => r.id !== sheet.rows[i]?.id)) {
+      throw new Error("Las filas del resumen no corresponden a la hoja impresa.");
+    }
+    return record2;
+  }
+  function countPaperMarks(record2) {
+    let marked = 0, blank = 0, unknown2 = 0;
+    for (const row of record2.rows) {
+      for (const mark of row.marks) {
+        if (mark === "1") marked++;
+        else if (mark === "0") blank++;
+        else unknown2++;
+      }
+    }
+    return { marked, blank, unknown: unknown2, total: marked + blank + unknown2 };
   }
 
   // src/core/openfda-snapshot.json
@@ -21371,15 +21470,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
   ];
   function buildDemoCarePlan() {
-    const medications = DEMO_MEDICATIONS.map((med) => ({
+    return buildFixture(DEMO_PATIENT, DEMO_MEDICATIONS);
+  }
+  function buildFixture(profile, source) {
+    const medications = source.map((med) => ({
       ...med,
       ...med.sourceImageIndices ? { sourceImageIndices: [...med.sourceImageIndices] } : {}
     }));
     const patient = {
-      ...DEMO_PATIENT,
-      allergies: [...DEMO_PATIENT.allergies],
-      emergencyContact: { ...DEMO_PATIENT.emergencyContact },
-      mealSchedule: { ...DEMO_PATIENT.mealSchedule }
+      ...profile,
+      allergies: [...profile.allergies],
+      emergencyContact: { ...profile.emergencyContact },
+      mealSchedule: { ...profile.mealSchedule }
     };
     const { schedule, prnMedications } = buildSchedule(medications, patient.mealSchedule);
     const interactionReport = checkInteractionsFromSnapshotSync(medications);

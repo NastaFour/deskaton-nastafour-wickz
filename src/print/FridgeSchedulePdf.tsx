@@ -2,7 +2,7 @@
  * PDF 1 — Horario de Refrigerador (US Letter Landscape, 792 x 612 pt).
  * Uses Braille Institute Atkinson Hyperlegible (KairosSans), pure SVG icons,
  * 18-20 pt medication typography (auto step-down to 16 pt when >6 meds),
- * and 18x18 pt weekly checkboxes designed for >=7:1 contrast in B&W print at 1 m.
+ * and weekly checkboxes bound to one validated snapshot before asynchronous rendering.
  */
 import {
   Circle,
@@ -16,9 +16,11 @@ import {
   Text,
   View,
 } from "@react-pdf/renderer";
+import { createPaperSheet, currentPaperWeek } from "@/core/paper-sheet";
 import {
   BLOCK_LABELS,
   CLINICAL_DISCLAIMER,
+  CarePlanSchema,
   type AlertSeverity,
   type CarePlan,
   type DoseBlock,
@@ -235,6 +237,18 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 8,
   },
+  sheetCaption: {
+    fontSize: 11,
+    fontWeight: 700,
+    textAlign: "right",
+    marginBottom: 3,
+  },
+  rowId: {
+    width: 40,
+    fontSize: 11,
+    fontWeight: 700,
+    textAlign: "center",
+  },
   colTimeHeader: {
     width: 128,
     fontSize: 9.5,
@@ -383,11 +397,17 @@ const styles = StyleSheet.create({
   },
 });
 
-export function buildFridgeScheduleDocument(plan: CarePlan) {
-  return FridgeSchedulePdf({ plan });
+export function buildFridgeScheduleDocument(plan: CarePlan, weekStart?: string) {
+  return FridgeSchedulePdf({ plan, weekStart });
 }
 
-export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
+export async function FridgeSchedulePdf({ plan: input, weekStart = currentPaperWeek() }: {
+  plan: CarePlan;
+  weekStart?: string;
+}) {
+  const plan = CarePlanSchema.parse(input);
+  const sheet = await createPaperSheet(plan, weekStart);
+  const rowIds = new Map(sheet.rows.map((row) => [row.doseId, row.id]));
   ensureKairosPdfFonts();
 
   const totalMedRows = plan.schedule.reduce((sum, dose) => sum + dose.medications.length, 0);
@@ -445,15 +465,19 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
             </View>
           </View>
 
-          <View style={styles.tableHeader}>
-            <Text style={styles.colTimeHeader}>HORARIO Y BLOQUE</Text>
-            <Text style={styles.colMedHeader}>MEDICAMENTOS E INDICACIONES</Text>
-            <View style={styles.colDaysHeader}>
-              {WEEK_DAYS.map((day) => (
-                <Text key={day} style={styles.dayLabel}>
-                  {day}
-                </Text>
-              ))}
+          <View fixed wrap={false}>
+            <Text style={styles.sheetCaption}>Lunes: {sheet.weekStart}   ·   Referencia: {sheet.planRef}</Text>
+            <View style={styles.tableHeader}>
+              <Text style={styles.colTimeHeader}>HORARIO Y BLOQUE</Text>
+              <Text style={styles.colMedHeader}>MEDICAMENTOS E INDICACIONES</Text>
+              <Text style={styles.rowId}>FILA</Text>
+              <View style={styles.colDaysHeader}>
+                {WEEK_DAYS.map((day) => (
+                  <Text key={day} style={styles.dayLabel}>
+                    {day}
+                  </Text>
+                ))}
+              </View>
             </View>
           </View>
 
@@ -510,6 +534,7 @@ export function FridgeSchedulePdf({ plan }: { plan: CarePlan }) {
                   })}
                 </View>
 
+                <Text style={styles.rowId}>{rowIds.get(dose.id)}</Text>
                 <View style={styles.colCheckboxes}>
                   {WEEK_DAYS.map((day) => (
                     <View key={`${dose.id}-${day}`} style={styles.checkbox} />

@@ -16,6 +16,9 @@ export { generateCarePlanIcs } from "./ics";
 
 export { encodePlanToken, decodePlanToken } from "./codec";
 
+export { createPaperSheet, currentPaperWeek, getPaperPlanRef, isPaperWeek, type PaperSheet } from "./paper-sheet";
+export { parseWeeklyPaperRecord, verifyWeeklyPaperRecord, countPaperMarks, type WeeklyPaperRecord } from "./paper-record";
+
 export {
   DEMO_PATIENT,
   DEMO_MEDICATIONS,

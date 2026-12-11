@@ -123,15 +123,27 @@ export const DEMO_MEDICATIONS: MedicationItem[] = [
 ];
 
 export function buildDemoCarePlan(): CarePlan {
-  const medications = DEMO_MEDICATIONS.map((med) => ({
+  return buildFixture(DEMO_PATIENT, DEMO_MEDICATIONS);
+}
+
+export function buildPaperRehearsalPlan(): CarePlan {
+  const ingredients = new Set(["omeprazole", "losartan", "metformin"]);
+  return buildFixture({
+    ...DEMO_PATIENT, id: "paper-rehearsal", name: "MUESTRA FICTICIA", allergies: [],
+    emergencyContact: { name: "Sin contacto real", relation: "Ejemplo", phone: "No llamar" },
+  }, DEMO_MEDICATIONS.filter(med => ingredients.has(med.activeIngredientEn ?? "")));
+}
+
+function buildFixture(profile: PatientProfile, source: MedicationItem[]): CarePlan {
+  const medications = source.map((med) => ({
     ...med,
     ...(med.sourceImageIndices ? { sourceImageIndices: [...med.sourceImageIndices] } : {}),
   }));
   const patient: PatientProfile = {
-    ...DEMO_PATIENT,
-    allergies: [...DEMO_PATIENT.allergies],
-    emergencyContact: { ...DEMO_PATIENT.emergencyContact },
-    mealSchedule: { ...DEMO_PATIENT.mealSchedule },
+    ...profile,
+    allergies: [...profile.allergies],
+    emergencyContact: { ...profile.emergencyContact },
+    mealSchedule: { ...profile.mealSchedule },
   };
 
   const { schedule, prnMedications } = buildSchedule(medications, patient.mealSchedule);

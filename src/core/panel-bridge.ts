@@ -16,6 +16,9 @@ import {
   normalizeIngredientName,
 } from "./index";
 
+export { createPaperSheet, currentPaperWeek, getPaperPlanRef, isPaperWeek, type PaperSheet } from "./paper-sheet";
+export { parseWeeklyPaperRecord, verifyWeeklyPaperRecord, countPaperMarks, type WeeklyPaperRecord } from "./paper-record";
+
 export {
   BLOCK_LABELS,
   CLINICAL_DISCLAIMER,
