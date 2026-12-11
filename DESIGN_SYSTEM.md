@@ -20,6 +20,8 @@ Design Read:
 
 ## Runtime Contract
 
+**Caregiver handoff on the home page.** The first screen pairs a single action, “Crear una hoja”, with a fictional three-row sheet. Its Saturday-night toggle changes the same visible cell and its live text count together. This is a paper metaphor for a change of caregiver, not a photograph, a dose tracker or evidence of image recognition. Keep the real workspace reachable without interacting with the example.
+
 ```yaml
 tier: Tier-1
 builder_model: inherit
