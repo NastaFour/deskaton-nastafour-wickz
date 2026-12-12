@@ -17,12 +17,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
-  CLINICAL_DISCLAIMER,
   type AlertSeverity,
   type DataSourceMode,
   type InteractionAlert,
 } from "@/public";
 import { cn } from "./cn";
+import { displayDisclaimer } from "@/brand";
 
 interface InteractionAlertsPanelProps {
   interactions: InteractionAlert[];
@@ -305,7 +305,7 @@ export function InteractionAlertsPanel({
 
       <aside className="rounded-xl border border-border-subtle bg-surface-elevated/60 p-4 text-xs leading-relaxed text-fg-secondary">
         <strong className="font-bold text-fg-primary">Aviso clínico permanente: </strong>
-        {disclaimer || CLINICAL_DISCLAIMER}
+        {displayDisclaimer(disclaimer)}
       </aside>
     </section>
   );

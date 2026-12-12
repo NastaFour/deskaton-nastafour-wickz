@@ -1,7 +1,7 @@
 /*
- * Kairos global stylesheet and OKLCH semantic design tokens (Tailwind CSS 4).
- * Maps DESIGN_SYSTEM.md tokens into @theme inline utilities using --color-* namespace.
- * Includes print-legibility B/N proofing filter and prefers-reduced-motion guards.
+ * KairosBy global stylesheet and OKLCH semantic design tokens (Tailwind CSS 4).
+ * Maps DESIGN_SYSTEM.md tokens into @theme inline utilities using --color-*, --shadow-*,
+ * named z-index and motion tokens, B/N optical proof filter, and reduced-motion guards.
  */
 @import "tailwindcss";
 
@@ -41,7 +41,18 @@
   --status-verified: oklch(0.45 0.115 152);
   --status-verified-soft: oklch(0.945 0.032 152);
 
-  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --shadow-card: 0 1px 2px oklch(0.22 0.015 60 / 0.05), 0 8px 24px -12px oklch(0.22 0.015 60 / 0.08);
+  --shadow-elevated: 0 4px 12px -2px oklch(0.22 0.015 60 / 0.08), 0 20px 44px -16px oklch(0.22 0.015 60 / 0.14);
+
+  --z-sticky: 30;
+  --z-toast: 50;
+
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --font-display: var(--font-fraunces), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
 }
 
 @theme inline {
@@ -80,7 +91,10 @@
   --color-status-verified: var(--status-verified);
   --color-status-verified-soft: var(--status-verified-soft);
 
-  --font-sans: var(--font-kairos-sans), system-ui, -apple-system, sans-serif;
+  --shadow-card: var(--shadow-card);
+  --shadow-elevated: var(--shadow-elevated);
+
+  --font-sans: var(--font-jakarta), var(--font-kairos-sans), system-ui, -apple-system, sans-serif;
   --font-serif: var(--font-display);
 }
 
@@ -90,6 +104,7 @@
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
   }
 
   body {
@@ -97,6 +112,7 @@
     color: var(--text-primary);
     font-family: var(--font-sans);
     min-height: 100dvh;
+    overflow-x: clip;
   }
 
   :focus-visible {
@@ -107,7 +123,8 @@
   button,
   a,
   input,
-  select {
+  select,
+  textarea {
     touch-action: manipulation;
   }
 
@@ -124,17 +141,83 @@
   font-family: var(--font-display);
 }
 
+.kairos-clinical-sans {
+  font-family: var(--font-kairos-sans), system-ui, sans-serif;
+}
+
 .kairos-tabular {
   font-variant-numeric: tabular-nums;
 }
 
 .kairos-bw-proof {
   filter: grayscale(100%) contrast(1.15);
-  transition: filter 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: filter var(--duration-fast) var(--ease-out-quint);
 }
 
 .kairos-schedule-stage {
-  transition: filter 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: filter var(--duration-fast) var(--ease-out-quint);
+}
+
+.kairos-editorial-grid {
+  background-image:
+    radial-gradient(circle at 14% 8%, color-mix(in oklch, var(--accent-primary) 10%, transparent) 0%, transparent 46%),
+    radial-gradient(circle at 88% 18%, color-mix(in oklch, var(--block-manana) 11%, transparent) 0%, transparent 40%),
+    radial-gradient(color-mix(in oklch, var(--border-strong) 20%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+@keyframes kairos-reveal-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kairos-flow-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes kairos-veto-flash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--severity-high) 38%, transparent);
+  }
+  65% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.kairos-reveal {
+  animation: kairos-reveal-up var(--duration-slow) var(--ease-out-quint) both;
+}
+
+.kairos-reveal-d1 {
+  animation: kairos-reveal-up var(--duration-slow) var(--ease-out-quint) 70ms both;
+}
+
+.kairos-reveal-d2 {
+  animation: kairos-reveal-up var(--duration-slow) var(--ease-out-quint) 140ms both;
+}
+
+.kairos-pulse-dot {
+  animation: kairos-flow-pulse 1.5s ease-in-out infinite;
+}
+
+.kairos-veto-pulse {
+  animation: kairos-veto-flash 1.4s ease-out 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
