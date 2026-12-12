@@ -4,6 +4,8 @@
  */
 import { NextResponse } from "next/server";
 import { ExtractRequestSchema, ExtractResponseSchema } from "@/public";
+import { resolveRequestGeminiApiKey, resolveRequestGeminiModel } from "@/server/gemini-client";
+import { guardApiMutation } from "@/server/http-security";
 import { extractMedicationsFromImages, OcrError } from "@/server/ocr-agent";
 
 export const runtime = "nodejs";
@@ -11,6 +13,9 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const blocked = guardApiMutation(request, "ai");
+  if (blocked) return blocked;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -33,7 +38,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const result = await extractMedicationsFromImages(parsed.data);
+    const apiKey = resolveRequestGeminiApiKey(request);
+    const model = resolveRequestGeminiModel(request);
+    const result = await extractMedicationsFromImages(parsed.data, { apiKey, model });
     const validated = ExtractResponseSchema.safeParse(result);
     if (!validated.success) throw new OcrError("OCR_UNREADABLE");
     return NextResponse.json(validated.data, { status: 200 });

@@ -10,12 +10,17 @@ import {
   InteractionsResponseSchema,
 } from "@/public";
 import { writeAlertSummaries } from "@/server/alert-writer";
+import { resolveRequestGeminiApiKey } from "@/server/gemini-client";
+import { guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const blocked = guardApiMutation(request, "ai");
+  if (blocked) return blocked;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -38,8 +43,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
+    const apiKey = resolveRequestGeminiApiKey(request);
+    const explicitModel = request.headers.get("x-gemini-model")?.trim();
     const coreResult = await checkInteractionsCore(parsed.data.medications);
-    const interactions = await writeAlertSummaries(coreResult.rawMatches);
+    const interactions = await writeAlertSummaries(coreResult.rawMatches, {
+      apiKey,
+      ...(explicitModel ? { model: explicitModel } : {}),
+    });
 
     const payload = InteractionsResponseSchema.parse({
       interactions,
@@ -51,12 +61,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     return NextResponse.json(payload, { status: 200 });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "No se pudo completar la verificación de interacciones.";
     return NextResponse.json(
-      { error: message },
+      { error: sanitizeErrorMessage(error, "No se pudo completar la verificación de interacciones.") },
       { status: 502 },
     );
   }
