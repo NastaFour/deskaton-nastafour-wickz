@@ -87,6 +87,37 @@ describe("parseSpanishPrescriptionText", () => {
     });
     expect(schedule.map((s) => s.time)).toEqual(["07:30", "08:00", "17:30", "18:00"]);
   });
+
+  it("extracts regional brands like Adiro with patient kin name and flags missing dosage", () => {
+    const parsed = parseSpanishPrescriptionText("hola mi mama lucia tomara adiro");
+    expect(parsed.inferredPatientName).toBe("Mamá Lucia");
+    expect(parsed.medications).toHaveLength(1);
+    expect(parsed.medications[0]!.activeIngredientEn).toBe("aspirin");
+    expect(parsed.medications[0]!.dosage).toBe("por confirmar");
+    expect(parsed.medications[0]!.intakeCondition).toBe("con_alimentos");
+    expect(parsed.medications[0]!.needsReview).toBe(true);
+  });
+
+  it("supports custom unlisted medications via explicit prefix", () => {
+    const parsed = parseSpanishPrescriptionText(
+      "Medicamento: FarmacoNuevoX 10 mg cada 10 horas en ayunas",
+    );
+    expect(parsed.medications).toHaveLength(1);
+    expect(parsed.medications[0]!.brandName).toBe("FarmacoNuevoX");
+    expect(parsed.medications[0]!.dosage).toBe("10 mg");
+    expect(parsed.medications[0]!.frequencyHours).toBe(10);
+    expect(parsed.medications[0]!.intakeCondition).toBe("ayunas");
+  });
+
+  it("handles mixed known and multi-word custom medications in one note", () => {
+    const parsed = parseSpanishPrescriptionText(
+      "Medicamento: Losartán 50 mg cada 12 horas indistinto\nMedicamento: Acido Folico 5 mg cada 24 horas con alimentos",
+    );
+    expect(parsed.medications).toHaveLength(2);
+    expect(parsed.medications.map((m) => m.brandName)).toEqual(["Losartán", "Acido Folico"]);
+    expect(parsed.medications[1]!.dosage).toBe("5 mg");
+    expect(parsed.medications[1]!.intakeCondition).toBe("con_alimentos");
+  });
 });
 
 describe("parseMedicationFrequencyInput", () => {

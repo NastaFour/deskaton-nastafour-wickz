@@ -28,16 +28,20 @@ import {
 import {
   COMMON_DOSES_BY_INGREDIENT,
   buildPaperRehearsalPlan,
+  formatMedicationFrequency,
+  parseMedicationFrequencyInput,
   parseSpanishPrescriptionText,
   scanUntrustedText,
   validateClinicalFileMetadata,
 } from "@/core";
 import { currentPaperWeek, isPaperWeek } from "@/core/paper-sheet";
 import {
+  INTAKE_CONDITION_LABELS,
   syncAllergiesFromAttributes,
   type ClinicalAttribute,
   type DemoScenario,
   type EmergencyContact,
+  type IntakeCondition,
   type MealSchedule,
   type UploadedClinicalFile,
 } from "@/public";
@@ -80,12 +84,46 @@ interface IntakeFormProps {
 const MAX_PHOTOS = 6;
 const PHOTO_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-interface PendingMedDoseQuestion {
+interface GuidedMedDraft {
   id: string;
   brandName: string;
   ingredientEn: string;
   suggestions: readonly string[];
-  chosenDose: string;
+  dosage: string;
+  frequencyText: string;
+  intakeCondition: IntakeCondition;
+  isCustom: boolean;
+  missingDose: boolean;
+  suggestedFrequency: boolean;
+  suggestedCondition: boolean;
+}
+
+const INTAKE_CONDITION_OPTIONS: readonly IntakeCondition[] = [
+  "ayunas",
+  "con_alimentos",
+  "antes_de_dormir",
+  "indistinto",
+];
+
+function isPureGreetingOrNoise(text: string): boolean {
+  const clean = text.trim();
+  if (clean.length < 2) return true;
+  return /^(?:hola+|buen[oa]s?\s*(?:d[ií]as|tardes|noches)?|hey|hi|hello|saludos|gracias|ok|s[ií]|no|ayuda|test|prueba|\?+)[!.,\s]*$/i.test(
+    clean,
+  );
+}
+
+function conditionPhrase(cond: IntakeCondition): string {
+  switch (cond) {
+    case "ayunas":
+      return "en ayunas";
+    case "con_alimentos":
+      return "con alimentos";
+    case "antes_de_dormir":
+      return "antes de dormir";
+    case "indistinto":
+      return "indistinto";
+  }
 }
 
 function openTimePicker(el: HTMLInputElement) {
@@ -135,7 +173,10 @@ export function IntakeForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [guidedOpen, setGuidedOpen] = useState(false);
-  const [missingDoseQuestions, setMissingDoseQuestions] = useState<PendingMedDoseQuestion[]>([]);
+  const [guidedError, setGuidedError] = useState<string | null>(null);
+  const [guidedMeds, setGuidedMeds] = useState<GuidedMedDraft[]>([]);
+  const [guidedMissingSummary, setGuidedMissingSummary] = useState<string[]>([]);
+  const [guidedSubmittedOnce, setGuidedSubmittedOnce] = useState(false);
 
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -359,18 +400,11 @@ export function IntakeForm({
       }
 
       if (photos.length === 0 && documents.length === 0) {
-        const parsed = parseSpanishPrescriptionText(verdict.sanitizedText);
-        const hasMedicationClue =
-          parsed.medications.length > 0 ||
-          /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug|g|ml|ui|iu|tabletas?|pastillas?|c[aá]psulas?|gotas?|sobres?)\b/i.test(
-            verdict.sanitizedText,
-          ) ||
-          /\b(?:cada\s+\d{1,2}\s*(?:h|hs|hrs|horas?)|veces\s+al\s+d[ií]a|en\s+ayunas|antes\s+de\s+dormir|con\s+alimentos|jarabe|inyecci[oó]n|tabletas?|pastillas?|c[aá]psulas?)\b/i.test(
-            verdict.sanitizedText,
-          );
-        if (!hasMedicationClue) {
+        if (isPureGreetingOrNoise(verdict.sanitizedText)) {
           setGuidedOpen(false);
-          setMissingDoseQuestions([]);
+          setGuidedMeds([]);
+          setGuidedMissingSummary([]);
+          setGuidedSubmittedOnce(false);
           setFormError(
             "¿Qué medicinas va a tomar tu familiar? Escribe al menos un medicamento (ej. Omeprazol 20 mg en ayunas, Losartán 50 mg cada 12 h), sube una foto/PDF o prueba un ejemplo de abajo.",
           );
@@ -378,6 +412,8 @@ export function IntakeForm({
         }
 
         if (!guidedOpen) {
+          const parsed = parseSpanishPrescriptionText(verdict.sanitizedText);
+          const effectivePatientName = patientName.trim() || parsed.inferredPatientName || "";
           if (!patientName.trim() && parsed.inferredPatientName) {
             setPatientName(parsed.inferredPatientName);
           }
@@ -393,21 +429,84 @@ export function IntakeForm({
             }
           }
 
-          const missingDoses = parsed.medications
-            .filter((med) => med.dosage === "por confirmar")
-            .map((med) => ({
+          const hasExplicitFreq =
+            /\b(?:cada\s+\d{1,2}\s*(?:h|hs|hrs|horas?)|(?:\d+|una?|dos|tres|cuatro)\s*veces?\s*al\s*d[ií]a|diari[ao]|mañana\s+y\s+noche|solo\s+cuando|si\s+hay|prn|a\s+las?\s+\d{1,2})/i.test(
+              verdict.sanitizedText,
+            );
+          const hasExplicitCond =
+            /\b(?:ayunas|antes\s+del\s+desayuno|antes\s+de\s+comer|con\s+alimentos|con\s+comida|con\s+el\s+desayuno|con\s+la\s+comida|con\s+la\s+cena|antes\s+de\s+dormir|al\s+acostarse|por\s+la\s+noche|en\s+la\s+noche|indistinto|con\s+o\s+sin)\b/i.test(
+              verdict.sanitizedText,
+            );
+
+          let drafts: GuidedMedDraft[];
+          if (parsed.medications.length > 0) {
+            drafts = parsed.medications.map((med) => ({
               id: med.id,
               brandName: med.brandName,
               ingredientEn: med.activeIngredientEn,
-              suggestions: COMMON_DOSES_BY_INGREDIENT[med.activeIngredientEn] ?? ["20 mg", "50 mg"],
-              chosenDose: "",
+              suggestions: COMMON_DOSES_BY_INGREDIENT[med.activeIngredientEn] ?? [],
+              dosage: med.dosage === "por confirmar" ? "" : med.dosage,
+              frequencyText: formatMedicationFrequency(med.timesPerDay, med.frequencyHours),
+              intakeCondition: med.intakeCondition,
+              isCustom: Boolean(med.notes?.startsWith("Medicamento personalizado")),
+              missingDose: med.dosage === "por confirmar",
+              suggestedFrequency: !hasExplicitFreq,
+              suggestedCondition: !hasExplicitCond,
             }));
+          } else {
+            const trimmedInput = verdict.sanitizedText.trim();
+            const guessedName =
+              trimmedInput.length <= 35 && trimmedInput.split(/\s+/).length <= 2
+                ? trimmedInput.charAt(0).toUpperCase() + trimmedInput.slice(1)
+                : "";
+            drafts = [
+              {
+                id: "custom-1",
+                brandName: guessedName,
+                ingredientEn: "",
+                suggestions: [],
+                dosage: "",
+                frequencyText: "cada 24 horas",
+                intakeCondition: "indistinto",
+                isCustom: true,
+                missingDose: true,
+                suggestedFrequency: true,
+                suggestedCondition: true,
+              },
+            ];
+          }
 
-          if (missingDoses.length > 0 || !patientName.trim()) {
-            setMissingDoseQuestions(missingDoses);
+          const missingReasons: string[] = [];
+          if (!effectivePatientName) {
+            missingReasons.push("nombre del familiar");
+          }
+          if (parsed.medications.length === 0) {
+            missingReasons.push("confirmar el nombre del medicamento (la IA lo buscará)");
+          }
+          const missingDoseNames = drafts
+            .filter((d) => d.missingDose)
+            .map((d) => d.brandName || "medicamento");
+          if (missingDoseNames.length > 0) {
+            missingReasons.push(`dosis de ${missingDoseNames.join(", ")}`);
+          }
+          if (!hasExplicitFreq) {
+            missingReasons.push("cada cuántas horas se toma (prellenado lógico)");
+          }
+          if (!hasExplicitCond) {
+            missingReasons.push("si es en ayunas o con alimentos (prellenado lógico)");
+          }
+
+          if (missingReasons.length > 0) {
+            setGuidedMeds(drafts);
+            setGuidedMissingSummary(missingReasons);
+            setGuidedSubmittedOnce(false);
+            setGuidedError(null);
             setGuidedOpen(true);
             return;
           }
+        } else {
+          handleConfirmGuided();
+          return;
         }
       }
     }
@@ -416,19 +515,49 @@ export function IntakeForm({
   };
 
   const handleConfirmGuided = () => {
-    let enrichedText = freeText.trim();
-    for (const q of missingDoseQuestions) {
-      if (q.chosenDose.trim()) {
-        const re = new RegExp(`\\b(${q.brandName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\b`, "i");
-        if (re.test(enrichedText)) {
-          enrichedText = enrichedText.replace(re, `$1 ${q.chosenDose.trim()}`);
-        } else {
-          enrichedText = `${enrichedText}, ${q.brandName} ${q.chosenDose.trim()}`;
-        }
+    setGuidedSubmittedOnce(true);
+    const missing: string[] = [];
+
+    if (!patientName.trim()) {
+      missing.push("nombre del familiar");
+    }
+    if (guidedMeds.length === 0) {
+      missing.push("al menos un medicamento");
+    }
+
+    for (let i = 0; i < guidedMeds.length; i += 1) {
+      const med = guidedMeds[i]!;
+      const label = med.brandName.trim() || `medicamento #${i + 1}`;
+      if (!med.brandName.trim()) {
+        missing.push(`nombre del medicamento #${i + 1}`);
+      }
+      if (!med.dosage.trim()) {
+        missing.push(`dosis de ${label}`);
+      }
+      const freqCheck = parseMedicationFrequencyInput(med.frequencyText);
+      if (!freqCheck.ok) {
+        missing.push(`frecuencia válida de ${label}`);
       }
     }
+
+    if (missing.length > 0) {
+      setGuidedError(
+        `Faltan datos importantes para crear el horario: ${missing.join(" · ")}.`,
+      );
+      return;
+    }
+
+    setGuidedError(null);
+    const medLines = guidedMeds.map((med) => {
+      const freqCheck = parseMedicationFrequencyInput(med.frequencyText);
+      const freqSummary = freqCheck.ok ? freqCheck.summary : "cada 24 horas";
+      return `Medicamento: ${med.brandName.trim()} ${med.dosage.trim()} ${freqSummary} ${conditionPhrase(med.intakeCondition)}`;
+    });
+    const enrichedText = `Para ${patientName.trim()}:\n${medLines.join("\n")}`;
+
     setFreeText(enrichedText);
     setGuidedOpen(false);
+    setGuidedSubmittedOnce(false);
     dispatchDraft(enrichedText);
   };
 
@@ -498,7 +627,11 @@ export function IntakeForm({
           onChange={(e) => {
             setFreeText(e.target.value);
             if (formError) setFormError(null);
-            if (guidedOpen) setGuidedOpen(false);
+            if (guidedOpen) {
+              setGuidedOpen(false);
+              setGuidedSubmittedOnce(false);
+              setGuidedMissingSummary([]);
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -582,13 +715,27 @@ export function IntakeForm({
             }}
             className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left"
           >
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-accent-primary">
-                Solo confirma esto para afinar el horario:
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <p className="text-xs font-bold text-accent-primary">
+                  Completa o confirma estos datos antes de armar el horario:
+                </p>
+                {guidedMissingSummary.length > 0 && (
+                  <p className="text-[11px] leading-relaxed text-fg-secondary">
+                    Detectamos que falta o conviene revisar:{" "}
+                    <strong className="text-fg-primary">
+                      {guidedMissingSummary.join(" · ")}
+                    </strong>
+                    . Prellenamos valores lógicos editables; si un fármaco no aparece en la lista local, la IA lo buscará.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setGuidedOpen(false)}
+                onClick={() => {
+                  setGuidedOpen(false);
+                  setGuidedSubmittedOnce(false);
+                }}
                 aria-label="Cerrar"
                 className="cursor-pointer text-fg-secondary hover:text-fg-primary"
               >
@@ -596,62 +743,259 @@ export function IntakeForm({
               </button>
             </div>
 
-            {missingDoseQuestions.map((q) => (
-              <div key={q.id} className="flex flex-col gap-1.5 rounded-xl bg-surface-card p-3">
-                <span className="text-xs font-bold text-fg-primary">
-                  ¿Dosis de <strong>{q.brandName}</strong>?
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {q.suggestions.map((dose) => {
-                    const active = q.chosenDose === dose;
-                    return (
-                      <button
-                        key={dose}
-                        type="button"
-                        onClick={() =>
-                          setMissingDoseQuestions((prev) =>
-                            prev.map((item) =>
-                              item.id === q.id ? { ...item, chosenDose: active ? "" : dose } : item,
-                            ),
-                          )
-                        }
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-full border px-3 text-xs font-bold transition-colors",
-                          active
-                            ? "border-accent-primary bg-accent-primary text-accent-foreground"
-                            : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-accent-primary",
+            <div className="flex flex-col gap-2.5">
+              {guidedMeds.map((med, idx) => {
+                const freqValidation = parseMedicationFrequencyInput(med.frequencyText);
+                const invalidName = guidedSubmittedOnce && !med.brandName.trim();
+                const invalidDose = guidedSubmittedOnce && !med.dosage.trim();
+                const invalidFreq =
+                  (guidedSubmittedOnce || med.frequencyText.trim().length > 0) &&
+                  !freqValidation.ok;
+                const updateMed = (patch: Partial<GuidedMedDraft>) => {
+                  setGuidedError(null);
+                  setGuidedMeds((prev) =>
+                    prev.map((item) => (item.id === med.id ? { ...item, ...patch } : item)),
+                  );
+                };
+
+                return (
+                  <div
+                    key={med.id}
+                    className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface-card p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-fg-primary">
+                          Medicamento {guidedMeds.length > 1 ? `#${idx + 1}` : ""}
+                        </span>
+                        {med.isCustom && (
+                          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-primary">
+                            La IA lo buscará
+                          </span>
                         )}
-                      >
-                        {dose}
-                      </button>
-                    );
-                  })}
-                  <input
-                    type="text"
-                    value={q.chosenDose}
-                    onChange={(e) =>
-                      setMissingDoseQuestions((prev) =>
-                        prev.map((item) =>
-                          item.id === q.id ? { ...item, chosenDose: e.target.value } : item,
-                        ),
-                      )
-                    }
-                    placeholder="Otra (ej. 20 mg)"
-                    className="min-h-8 w-28 rounded-lg border border-border-strong bg-surface-canvas px-2 text-xs"
-                  />
-                </div>
-              </div>
-            ))}
+                      </div>
+                      {guidedMeds.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGuidedMeds((prev) => prev.filter((item) => item.id !== med.id))
+                          }
+                          className="cursor-pointer text-[11px] font-bold text-fg-secondary hover:text-severity-high"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                        <span>
+                          Nombre del medicamento <span className="text-severity-high">*</span>
+                        </span>
+                        <input
+                          type="text"
+                          value={med.brandName}
+                          aria-invalid={invalidName}
+                          onChange={(e) => updateMed({ brandName: e.target.value })}
+                          placeholder="Ej. Adiro, Omeprazol o nombre de la caja"
+                          className="min-h-9 rounded-lg border border-border-strong bg-surface-canvas px-2.5 text-xs font-normal text-fg-primary aria-[invalid=true]:border-severity-high"
+                        />
+                      </label>
+
+                      <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                        <span>
+                          Dosis <span className="text-severity-high">*</span>
+                        </span>
+                        <input
+                          type="text"
+                          value={med.dosage}
+                          aria-invalid={invalidDose}
+                          onChange={(e) =>
+                            updateMed({ dosage: e.target.value, missingDose: false })
+                          }
+                          placeholder="Ej. 100 mg, 500 mg, 1 tableta"
+                          className="min-h-9 rounded-lg border border-border-strong bg-surface-canvas px-2.5 text-xs font-normal text-fg-primary aria-[invalid=true]:border-severity-high"
+                        />
+                      </label>
+                    </div>
+
+                    {med.suggestions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-fg-muted">
+                          Dosis habituales:
+                        </span>
+                        {med.suggestions.map((dose) => {
+                          const active = med.dosage === dose;
+                          return (
+                            <button
+                              key={dose}
+                              type="button"
+                              onClick={() =>
+                                updateMed({
+                                  dosage: active ? "" : dose,
+                                  missingDose: active,
+                                })
+                              }
+                              className={cn(
+                                "min-h-7 cursor-pointer rounded-full border px-2.5 text-[11px] font-bold transition-colors",
+                                active
+                                  ? "border-accent-primary bg-accent-primary text-accent-foreground"
+                                  : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-accent-primary",
+                              )}
+                            >
+                              {dose}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-fg-secondary">
+                          ¿Cada cuántas horas se toma?{" "}
+                          <span className="text-severity-high">*</span>
+                        </label>
+                        {med.suggestedFrequency && (
+                          <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[10px] font-bold text-fg-secondary">
+                            Sugerido
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={med.frequencyText}
+                        aria-invalid={invalidFreq}
+                        onChange={(e) =>
+                          updateMed({
+                            frequencyText: e.target.value,
+                            suggestedFrequency: false,
+                          })
+                        }
+                        placeholder="Ej. cada 12 horas, cada 10 horas, 2 veces al día"
+                        className="min-h-9 rounded-lg border border-border-strong bg-surface-canvas px-2.5 text-xs text-fg-primary aria-[invalid=true]:border-severity-high"
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          "Cada 24 horas",
+                          "Cada 12 horas",
+                          "Cada 8 horas",
+                          "Solo cuando se necesite",
+                        ].map((preset) => {
+                          const active =
+                            med.frequencyText.trim().toLowerCase() === preset.toLowerCase();
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                updateMed({ frequencyText: preset, suggestedFrequency: false })
+                              }
+                              className={cn(
+                                "min-h-7 cursor-pointer rounded-full border px-2.5 text-[11px] font-bold transition-colors",
+                                active
+                                  ? "border-accent-primary bg-accent-primary text-accent-foreground"
+                                  : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-accent-primary",
+                              )}
+                            >
+                              {preset}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {freqValidation.ok ? (
+                        <p className="text-[11px] font-bold text-status-verified">
+                          ✓ Se programará: {freqValidation.summary}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-bold text-severity-high">
+                          {freqValidation.error}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-fg-secondary">
+                          ¿En ayunas o con alimentos? <span className="text-severity-high">*</span>
+                        </span>
+                        {med.suggestedCondition && (
+                          <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[10px] font-bold text-fg-secondary">
+                            Sugerido
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {INTAKE_CONDITION_OPTIONS.map((cond) => {
+                          const active = med.intakeCondition === cond;
+                          return (
+                            <button
+                              key={cond}
+                              type="button"
+                              onClick={() =>
+                                updateMed({ intakeCondition: cond, suggestedCondition: false })
+                              }
+                              className={cn(
+                                "min-h-8 cursor-pointer rounded-full border px-3 text-[11px] font-bold transition-colors",
+                                active
+                                  ? "border-accent-primary bg-accent-primary text-accent-foreground"
+                                  : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-accent-primary",
+                              )}
+                            >
+                              {INTAKE_CONDITION_LABELS[cond]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGuidedError(null);
+                  setGuidedMeds((prev) => [
+                    ...prev,
+                    {
+                      id: `custom-${Date.now()}`,
+                      brandName: "",
+                      ingredientEn: "",
+                      suggestions: [],
+                      dosage: "",
+                      frequencyText: "cada 24 horas",
+                      intakeCondition: "indistinto",
+                      isCustom: true,
+                      missingDose: true,
+                      suggestedFrequency: true,
+                      suggestedCondition: true,
+                    },
+                  ]);
+                }}
+                className="self-start cursor-pointer rounded-xl border border-dashed border-accent-primary/45 px-3 py-1.5 text-xs font-bold text-accent-primary hover:bg-accent-soft/60"
+              >
+                + Agregar otro medicamento
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-bold text-fg-secondary">
-                ¿Para quién es este horario?
+                <span>
+                  ¿Para quién es este horario? <span className="text-severity-high">*</span>
+                </span>
                 <input
                   type="text"
                   value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
+                  aria-invalid={Boolean(
+                    (guidedError || guidedSubmittedOnce) && !patientName.trim(),
+                  )}
+                  onChange={(e) => {
+                    setGuidedError(null);
+                    setPatientName(e.target.value);
+                  }}
                   placeholder="Ej: Mamá, Papá o nombre real"
-                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary aria-[invalid=true]:border-severity-high"
                 />
               </label>
 
@@ -699,7 +1043,7 @@ export function IntakeForm({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card/85 px-3 py-2.5 text-xs">
               <span className="text-fg-secondary">
                 ¿Tienes historial médico o expediente en PDF/foto?{" "}
-                <span className="font-bold text-fg-primary">(Opcional — pulsa Enter o Saltar si no lo tienes)</span>
+                <span className="font-bold text-fg-primary">(Opcional — si no lo tienes, solo continúa)</span>
               </span>
               <button
                 type="button"
@@ -712,17 +1056,16 @@ export function IntakeForm({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGuidedOpen(false);
-                  dispatchDraft();
-                }}
-                className="min-h-9 cursor-pointer rounded-xl px-3 text-xs font-bold text-fg-secondary hover:bg-surface-card"
+            {guidedError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-severity-high/35 bg-severity-high-soft px-3 py-2 text-xs font-bold text-severity-high"
               >
-                Saltar y completar después
-              </button>
+                {guidedError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={handleConfirmGuided}

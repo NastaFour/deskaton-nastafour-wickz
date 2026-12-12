@@ -25,6 +25,11 @@ function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function parseDateKey(key: string): Date {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
 function getMondayOfWeek(base: Date): Date {
   const copy = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   const offset = (copy.getDay() + 6) % 7;
@@ -36,6 +41,16 @@ function addDays(base: Date, days: number): Date {
   const copy = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   copy.setDate(copy.getDate() + days);
   return copy;
+}
+
+function shiftDateKey(key: string, deltaDays: number): string {
+  return toDateKey(addDays(parseDateKey(key), deltaDays));
+}
+
+function getWeekOffsetForDateKey(key: string, today: Date): number {
+  const targetMonday = getMondayOfWeek(parseDateKey(key));
+  const currentMonday = getMondayOfWeek(today);
+  return Math.round((targetMonday.getTime() - currentMonday.getTime()) / (7 * 86_400_000));
 }
 
 export interface CalendarDoseMark {
@@ -99,10 +114,10 @@ export function InteractiveCareCalendar({
   }, [today, todayKey, weekOffset]);
 
   const monthHeading = useMemo(() => {
-    const mid = weekDays[3]?.date ?? today;
-    const formatted = new Intl.DateTimeFormat("es-MX", { month: "long", year: "numeric" }).format(mid);
+    const anchor = viewMode === "day" ? parseDateKey(selectedDayKey) : (weekDays[3]?.date ?? today);
+    const formatted = new Intl.DateTimeFormat("es-MX", { month: "long", year: "numeric" }).format(anchor);
     return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-  }, [weekDays, today]);
+  }, [viewMode, selectedDayKey, weekDays, today]);
 
   const weekRangeLabel = useMemo(() => {
     const first = weekDays[0]!.date;
@@ -110,6 +125,17 @@ export function InteractiveCareCalendar({
     const fmt = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" });
     return `${fmt.format(first)} – ${fmt.format(last)}`;
   }, [weekDays]);
+
+  const selectedDayLabel = useMemo(() => {
+    const formatted = new Intl.DateTimeFormat("es-MX", {
+      weekday: "long",
+      day: "numeric",
+      month: "short",
+    }).format(parseDateKey(selectedDayKey));
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  }, [selectedDayKey]);
+
+  const isViewingCurrent = viewMode === "week" ? weekOffset === 0 : selectedDayKey === todayKey;
 
   const planStartMs = useMemo(() => {
     const base = new Date(planStartedAt ?? plan.generatedAt);
@@ -176,7 +202,7 @@ export function InteractiveCareCalendar({
               {monthHeading}
             </h3>
             <p className="text-xs text-fg-secondary">
-              {weekRangeLabel} · {plan.patient.name}
+              {viewMode === "day" ? selectedDayLabel : weekRangeLabel} · {plan.patient.name}
             </p>
           </div>
         </div>
@@ -185,8 +211,16 @@ export function InteractiveCareCalendar({
           <div className="inline-flex items-center rounded-xl border border-border-subtle bg-surface-canvas p-0.5 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setWeekOffset((w) => w - 1)}
-              aria-label="Semana anterior"
+              onClick={() => {
+                if (viewMode === "week") {
+                  setWeekOffset((w) => w - 1);
+                  return;
+                }
+                const nextKey = shiftDateKey(selectedDayKey, -1);
+                setSelectedDayKey(nextKey);
+                setWeekOffset(getWeekOffsetForDateKey(nextKey, today));
+              }}
+              aria-label={viewMode === "week" ? "Semana anterior" : "Día anterior"}
               className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-card hover:text-fg-primary"
             >
               <ChevronLeft className="size-4" />
@@ -199,17 +233,31 @@ export function InteractiveCareCalendar({
               }}
               className={cn(
                 "cursor-pointer rounded-lg px-2.5 py-1 transition-colors",
-                weekOffset === 0
-                  ? "text-fg-secondary hover:text-fg-primary"
-                  : "bg-accent-soft text-accent-primary hover:bg-accent-primary hover:text-accent-foreground",
+                isViewingCurrent
+                  ? "text-fg-secondary hover:bg-surface-card hover:text-fg-primary"
+                  : "bg-accent-primary text-accent-foreground shadow-xs hover:bg-accent-hover",
               )}
             >
-              {weekOffset === 0 ? "Esta semana" : "Volver a hoy"}
+              {viewMode === "week"
+                ? isViewingCurrent
+                  ? "Semana actual"
+                  : "Volver a semana actual"
+                : isViewingCurrent
+                  ? "Día actual"
+                  : "Volver al día actual"}
             </button>
             <button
               type="button"
-              onClick={() => setWeekOffset((w) => w + 1)}
-              aria-label="Semana siguiente"
+              onClick={() => {
+                if (viewMode === "week") {
+                  setWeekOffset((w) => w + 1);
+                  return;
+                }
+                const nextKey = shiftDateKey(selectedDayKey, 1);
+                setSelectedDayKey(nextKey);
+                setWeekOffset(getWeekOffsetForDateKey(nextKey, today));
+              }}
+              aria-label={viewMode === "week" ? "Semana siguiente" : "Día siguiente"}
               className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-card hover:text-fg-primary"
             >
               <ChevronRight className="size-4" />
@@ -231,7 +279,12 @@ export function InteractiveCareCalendar({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode("day")}
+              onClick={() => {
+                if (!weekDays.some((d) => d.dateKey === selectedDayKey)) {
+                  setSelectedDayKey(weekOffset === 0 ? todayKey : weekDays[0]!.dateKey);
+                }
+                setViewMode("day");
+              }}
               className={cn(
                 "min-h-8 cursor-pointer rounded-lg px-3 transition-colors",
                 viewMode === "day"
