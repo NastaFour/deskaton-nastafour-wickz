@@ -1,4 +1,4 @@
-/**
+﻿/**
  * PDF 1 — Horario de Refrigerador (US Letter Landscape, 792 x 612 pt).
  * Uses Braille Institute Atkinson Hyperlegible (KairosSans), pure SVG icons,
  * 18-20 pt medication typography (auto step-down to 16 pt when >6 meds),
@@ -17,9 +17,9 @@ import {
   View,
 } from "@react-pdf/renderer";
 import { createPaperSheet, currentPaperWeek } from "@/core/paper-sheet";
+import { displayDisclaimer, PRODUCT_NAME } from "@/brand";
 import {
   BLOCK_LABELS,
-  CLINICAL_DISCLAIMER,
   CarePlanSchema,
   type AlertSeverity,
   type CarePlan,
@@ -138,12 +138,26 @@ function truncateAlertText(text: string, maxChars = 150): string {
   return `${normalized.slice(0, maxChars - 3).trimEnd()}...`;
 }
 
+function PdfCornerFiducial({ left, top }: { left: number; top: number }) {
+  return (
+    <View style={{ position: "absolute", left, top, width: 16, height: 16 }} fixed>
+      <Svg width={16} height={16} viewBox="0 0 16 16">
+        <Circle cx="8" cy="8" r="7" fill="#000000" />
+        <Circle cx="8" cy="8" r="4.5" fill="#FFFFFF" />
+        <Circle cx="8" cy="8" r="2.2" fill="#000000" />
+      </Svg>
+    </View>
+  );
+}
+
 function PdfKairosMark() {
   return (
-    <Svg width={24} height={24} viewBox="0 0 36 36">
-      <Rect x="2" y="2" width="32" height="32" rx="8" stroke="#111111" strokeWidth={2.2} fill="none" />
-      <Circle cx="18" cy="18" r="10.5" stroke="#111111" strokeWidth={2.2} fill="none" />
-      <Path d="M18 12 V18 L22.5 20.8" stroke="#111111" strokeWidth={2.2} fill="none" />
+    <Svg width={24} height={24} viewBox="0 0 40 40">
+      <Rect x="2" y="2" width="36" height="36" rx="9" stroke="#111111" strokeWidth={2.2} fill="none" />
+      <Path d="M29.4 10.6A13.5 13.5 0 1 0 33 23.8" stroke="#111111" strokeWidth={2.4} strokeLinecap="round" fill="none" />
+      <Circle cx="31.8" cy="14" r="1.9" fill="#111111" />
+      <Path d="M15 11.5V28.5" stroke="#111111" strokeWidth={2.7} strokeLinecap="round" fill="none" />
+      <Path d="M26 12.2L15.6 20L27.2 28.2" stroke="#111111" strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </Svg>
   );
 }
@@ -163,6 +177,9 @@ const styles = StyleSheet.create({
     alignItems: "stretch",
     borderBottomWidth: 2,
     borderBottomColor: "#111111",
+    paddingTop: 2,
+    paddingLeft: 18,
+    paddingRight: 18,
     paddingBottom: 10,
     marginBottom: 8,
   },
@@ -438,17 +455,21 @@ export async function FridgeSchedulePdf({ plan: input, weekStart = currentPaperW
 
   return (
     <Document
-      title={`Kairos — Horario de Refrigerador (${plan.patient.name})`}
-      author="Kairos"
+      title={`${PRODUCT_NAME} — Horario de Refrigerador (${plan.patient.name})`}
+      author={PRODUCT_NAME}
       subject="Horario diario de medicación familiar"
     >
       <Page size="LETTER" orientation="landscape" style={styles.page}>
+        <PdfCornerFiducial left={16} top={16} />
+        <PdfCornerFiducial left={760} top={16} />
+        <PdfCornerFiducial left={16} top={580} />
+        <PdfCornerFiducial left={760} top={580} />
         <View>
           <View style={styles.header}>
             <View style={styles.patientCol}>
               <View style={styles.brandRow}>
                 <PdfKairosMark />
-                <Text style={styles.brandLabel}>KAIROS · HORARIO DIARIO DE MEDICACIÓN</Text>
+                <Text style={styles.brandLabel}>{PRODUCT_NAME} · HORARIO DIARIO DE MEDICACIÓN</Text>
               </View>
               <Text style={styles.patientName}>{plan.patient.name}</Text>
               <View style={styles.allergyStrip}>
@@ -577,7 +598,7 @@ export async function FridgeSchedulePdf({ plan: input, weekStart = currentPaperW
 
           <View style={styles.disclaimerRow}>
             <Text style={styles.disclaimerText}>
-              {plan.disclaimer || CLINICAL_DISCLAIMER}
+              {displayDisclaimer(plan.disclaimer)}
             </Text>
             <Text style={styles.dateText}>Actualizado: {formattedDate}</Text>
           </View>
