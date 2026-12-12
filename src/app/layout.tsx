@@ -51,6 +51,11 @@ export const metadata: Metadata = {
   description:
     "Transforma recetas y cajas en un horario diario exacto y seguro, con recordatorios proactivos, verificación openFDA y hoja imprimible para el refrigerador.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 const EMPTY_INITIAL_ACCOUNT_STATE: AccountStateResponse = {
