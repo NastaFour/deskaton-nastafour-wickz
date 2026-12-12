@@ -152,7 +152,7 @@ function SheetPhoto({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-fg-secondary">
-        Fotografía la hoja impresa completa (con sus 4 marcas negras en las esquinas). Detección automática en tu dispositivo (y verificación adicional con Gemini si configuraste tu clave).
+        Fotografía la hoja impresa completa (con sus 4 marcas negras en las esquinas). Detección automática con doble verificación.
       </p>
 
       <label className="inline-flex cursor-pointer flex-col gap-2 rounded-2xl border-2 border-dashed border-accent-primary/45 bg-surface-canvas px-5 py-4 text-sm font-bold text-fg-primary transition-colors hover:border-accent-primary">

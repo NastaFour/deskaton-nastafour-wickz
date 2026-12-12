@@ -111,11 +111,17 @@ function sortScheduleLogical(schedule: CarePlan["schedule"]): CarePlan["schedule
 }
 
 function sanitizeSafeReplyText(raw: string, fallback: string): string {
-  const cleaned = raw.trim().replace(/\s+/g, " ");
+  const cleaned = raw
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   if (!cleaned || CLINICAL_IMPERATIVE_REGEX.test(cleaned)) {
     return fallback;
   }
-  return cleaned.slice(0, 2200);
+  return cleaned.slice(0, 1400);
 }
 
 function sanitizeDoctorQuestion(raw: string | undefined | null): string | undefined {

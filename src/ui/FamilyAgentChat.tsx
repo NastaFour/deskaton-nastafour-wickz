@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -63,6 +63,104 @@ async function createLightThumbnail(mimeType: string, base64: string): Promise<s
   });
 }
 
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0]!;
+    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+      parts.push(
+        <strong key={`b-${keyIdx++}`} className="font-bold">
+          {token.slice(2, -2)}
+        </strong>,
+      );
+    } else if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
+      parts.push(
+        <em key={`i-${keyIdx++}`} className="italic">
+          {token.slice(1, -1)}
+        </em>,
+      );
+    } else {
+      parts.push(token);
+    }
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
+function renderFormattedChatText(rawText: string): ReactNode {
+  const lines = rawText.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  let keyIdx = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i]!.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i]!.trim())) {
+        items.push(lines[i]!.trim().replace(/^\d+[.)]\s+/, ""));
+        i += 1;
+      }
+      blocks.push(
+        <ol key={`ol-${keyIdx++}`} className="list-decimal space-y-1 pl-4">
+          {items.map((item, idx) => (
+            <li key={idx}>{renderInlineMarkdown(item)}</li>
+          ))}
+        </ol>,
+      );
+      continue;
+    }
+
+    if (/^[-•*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-•*]\s+/.test(lines[i]!.trim())) {
+        items.push(lines[i]!.trim().replace(/^[-•*]\s+/, ""));
+        i += 1;
+      }
+      blocks.push(
+        <ul key={`ul-${keyIdx++}`} className="list-disc space-y-1 pl-4">
+          {items.map((item, idx) => (
+            <li key={idx}>{renderInlineMarkdown(item)}</li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+
+    const paraLines: string[] = [trimmed];
+    i += 1;
+    while (
+      i < lines.length &&
+      lines[i]!.trim() !== "" &&
+      !/^\d+[.)]\s+/.test(lines[i]!.trim()) &&
+      !/^[-•*]\s+/.test(lines[i]!.trim())
+    ) {
+      paraLines.push(lines[i]!.trim());
+      i += 1;
+    }
+    blocks.push(<p key={`p-${keyIdx++}`}>{renderInlineMarkdown(paraLines.join(" "))}</p>);
+  }
+
+  return <div className="space-y-1.5">{blocks}</div>;
+}
+
 export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
   const { sendChatMessage, rolloverChatThread, clearChatHistory, setAuthModalOpen } = useAccount();
 
@@ -73,6 +171,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
   const [showInherited, setShowInherited] = useState(false);
   const [rolloverBanner, setRolloverBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attachGlow, setAttachGlow] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ checked: boolean; connected: boolean; model: string }>({
     checked: false,
     connected: false,
@@ -80,12 +179,10 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachLabelRef = useRef<HTMLLabelElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const messages = savedPlan.chatHistory ?? [];
   const activeThreadNumber = savedPlan.activeThreadNumber ?? 1;
-  const tokenStats = savedPlan.threadTokenStats;
-  const cacheActive =
-    (tokenStats?.lastCachedTokens ?? 0) > 0 || (tokenStats?.totalTokensSavedByCache ?? 0) > 0;
 
   const missingProfileCount = useMemo(() => {
     const p = savedPlan.plan.patient;
@@ -119,6 +216,21 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages.length]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onHighlight = () => {
+      if (timer) clearTimeout(timer);
+      setAttachGlow(true);
+      attachLabelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      timer = setTimeout(() => setAttachGlow(false), 3500);
+    };
+    window.addEventListener("kairos:highlight-attach", onHighlight);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("kairos:highlight-attach", onHighlight);
+    };
+  }, []);
 
   const handleAttachFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -169,7 +281,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
       setStagedDocs([]);
       if (res.rolledOverFromThread) {
         setRolloverBanner(
-          `Se abrió el Hilo #${res.rolledOverFromThread + 1} conservando el resumen del Hilo #${res.rolledOverFromThread} para ahorrar tokens.`,
+          "Iniciamos una nueva conversación conservando el resumen de lo más importante.",
         );
       }
     } catch (err) {
@@ -188,12 +300,12 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
     setError(null);
     setRollingOver(true);
     try {
-      const out = await rolloverChatThread(savedPlan.id);
+      await rolloverChatThread(savedPlan.id);
       setRolloverBanner(
-        `Nuevo Hilo #${out.activeThreadNumber} listo desde cero con el contexto previo compactado.`,
+        "Listo: empezamos una conversación nueva sin perder los datos clave del plan.",
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo abrir un nuevo hilo.");
+      setError(err instanceof Error ? err.message : "No se pudo iniciar una nueva conversación.");
     } finally {
       setRollingOver(false);
     }
@@ -222,26 +334,18 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
               <h3 id="family-chat-heading" className="kairos-display text-lg font-bold text-fg-primary">
                 Asistente de {savedPlan.label}
               </h3>
-              <span className="rounded-full border border-border-subtle bg-surface-card px-2 py-0.5 text-[10px] font-bold text-fg-secondary">
-                Hilo #{activeThreadNumber}
-              </span>
-              {tokenStats && (
-                <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[10px] font-bold text-fg-muted">
-                  ~{tokenStats.estimatedContextTokens.toLocaleString("es-MX")} tok
-                </span>
-              )}
-              {cacheActive && (
-                <span className="rounded-full bg-status-verified-soft px-2 py-0.5 text-[10px] font-bold text-status-verified">
-                  Caché activo
+              {activeThreadNumber > 1 && (
+                <span className="rounded-full border border-border-subtle bg-surface-card px-2 py-0.5 text-[10px] font-bold text-fg-secondary">
+                  Conversación #{activeThreadNumber}
                 </span>
               )}
             </div>
             <p className="text-[11px] font-bold text-fg-secondary">
               {aiStatus.connected
-                ? `Gemini (${aiStatus.model}) con herramientas y memoria activas`
+                ? "Asistente activo · puede ajustar horarios y guardar notas"
                 : !aiStatus.checked
-                  ? "Verificando asistente clínico..."
-                  : "Motor clínico local · Conecta tu clave Gemini arriba para entrevista y ajustes completos"}
+                  ? "Verificando asistente..."
+                  : "Asistente básico activo · conecta tu clave arriba para ajustes automáticos"}
             </p>
           </div>
         </div>
@@ -280,11 +384,11 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
                 type="button"
                 disabled={rollingOver || busy}
                 onClick={() => void handleNewThread()}
-                title="Compactar contexto y abrir hilo nuevo desde cero"
+                title="Guardar un resumen y empezar una conversación limpia"
                 className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-surface-card px-2.5 text-[11px] font-bold text-fg-primary hover:border-accent-primary disabled:opacity-60"
               >
                 <MessageSquarePlus className="size-3.5 text-accent-primary" aria-hidden="true" />
-                {rollingOver ? "Compactando..." : "Nuevo hilo"}
+                {rollingOver ? "Guardando resumen..." : "Nueva conversación"}
               </button>
               <button
                 type="button"
@@ -316,7 +420,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
                 ) : (
                   <ChevronDown className="size-3.5" aria-hidden="true" />
                 )}
-                Contexto heredado de hilos anteriores (texto simple para ahorrar tokens)
+                Resumen de conversaciones anteriores
               </button>
               {showInherited && (
                 <p className="mt-1.5 whitespace-pre-wrap rounded-xl border border-border-subtle bg-surface-card p-2.5 text-[11px] leading-relaxed text-fg-secondary">
@@ -386,7 +490,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
                     </div>
                   )}
 
-                  <p className="whitespace-pre-wrap">{msg.text}</p>
+                  {renderFormattedChatText(msg.text)}
 
                   {!isUser && msg.toolExecutions && msg.toolExecutions.length > 0 && (
                     <ul className="mt-2.5 flex flex-col gap-1 border-t border-border-subtle/70 pt-2">
@@ -416,8 +520,8 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold text-fg-muted">
                       <span>
                         {msg.poweredBy === "gemini_agent"
-                          ? `Gemini (${msg.modelUsed ?? aiStatus.model})`
-                          : "Motor clínico local"}
+                          ? "Asistente KairosBy"
+                          : "Motor clínico KairosBy"}
                       </span>
                       {msg.fallbackReason && (
                         <span className="inline-flex items-center gap-1 text-severity-moderate">
@@ -506,8 +610,14 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
               id="kairos-chat-attach-input"
             />
             <label
+              ref={attachLabelRef}
               htmlFor="kairos-chat-attach-input"
-              className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl border border-border-subtle bg-surface-card px-2.5 text-[11px] font-bold text-fg-primary hover:border-border-strong"
+              className={cn(
+                "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-all",
+                attachGlow
+                  ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70 shadow-[0_0_24px_rgba(15,118,110,0.45)]"
+                  : "border-border-subtle bg-surface-card text-fg-primary hover:border-border-strong",
+              )}
             >
               <Paperclip className="size-3.5 text-accent-primary" aria-hidden="true" />
               Adjuntar (PDF, foto, doc)

@@ -4,7 +4,7 @@
  */
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { FileText, Image as ImageIcon, Paperclip, Trash2 } from "lucide-react";
 import {
   CLIENT_FILE_ACCEPT_ATTR,
@@ -78,8 +78,26 @@ export function ClinicalFilesPicker({
   compact?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const attachLabelRef = useRef<HTMLLabelElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attachGlow, setAttachGlow] = useState(false);
+
+  useEffect(() => {
+    if (compact) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onHighlight = () => {
+      if (timer) clearTimeout(timer);
+      setAttachGlow(true);
+      attachLabelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      timer = setTimeout(() => setAttachGlow(false), 3500);
+    };
+    window.addEventListener("kairos:highlight-attach", onHighlight);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("kairos:highlight-attach", onHighlight);
+    };
+  }, [compact]);
 
   const handleChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const incoming = Array.from(e.target.files ?? []);
@@ -122,9 +140,13 @@ export function ClinicalFilesPicker({
           id={compact ? "kairos-chat-doc-picker" : "kairos-intake-doc-picker"}
         />
         <label
+          ref={attachLabelRef}
           htmlFor={compact ? "kairos-chat-doc-picker" : "kairos-intake-doc-picker"}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-elevated font-bold text-fg-primary transition-colors hover:border-border-strong",
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border font-bold transition-all",
+            attachGlow
+              ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70 shadow-[0_0_24px_rgba(15,118,110,0.45)]"
+              : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-border-strong",
             compact ? "min-h-9 px-3 text-xs" : "min-h-10 px-3.5 text-xs",
           )}
         >

@@ -618,4 +618,32 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
         .map((s) => s.time),
     ).toEqual(["08:00", "18:00"]);
   });
+
+  it("preserves line breaks and structured lists in assistantMessage.text", async () => {
+    const plan = buildStarDemoCarePlan();
+    const mockGenerator: GeminiChatGenerator = {
+      async generateContent() {
+        return {
+          text: "Resumen breve:\r\n\r\n1. **Desayuno:** 08:00\r\n2. **Cena:** 20:00\r\n\r\n\r\nPreguntar al médico: revisar hidratación.",
+        };
+      },
+    };
+
+    const res = await runFamilyChatAgent(
+      {
+        plan,
+        medStock: {},
+        memoryNotes: [],
+        clinicalDocuments: [],
+        chatHistory: [],
+        takenLogsToday: [],
+        userMessage: "¿Cómo quedaron las tomas?",
+        dateKey: "2026-12-12",
+        currentTimeHHMM: "09:00",
+      },
+      { generator: mockGenerator },
+    );
+
+    expect(res.assistantMessage.text).toContain("\n1. **Desayuno:** 08:00\n2. **Cena:** 20:00\n\nPreguntar al médico:");
+  });
 });

@@ -139,6 +139,8 @@ export function KairosWorkspace() {
   const editingSavedLabelRef = useRef<string | null>(null);
   const authenticatedRef = useRef(accountState.authenticated);
   authenticatedRef.current = accountState.authenticated;
+  const hasSavedPlansRef = useRef(accountState.authenticated && accountState.plans.length > 0);
+  hasSavedPlansRef.current = accountState.authenticated && accountState.plans.length > 0;
 
   const clearPlaybackTimer = () => {
     if (playbackTimerRef.current !== null) {
@@ -416,10 +418,18 @@ export function KairosWorkspace() {
           demoScenario: "rehearsal_3row",
         });
       } else if (h === "#fotografiar-hoja") {
-        setWorkspaceView("new");
-        setInitialRoleTab("paper");
-        setStage("intake");
-        document.getElementById("crear-hoja")?.scrollIntoView({ behavior: "smooth" });
+        setInitialRoleTab("emit");
+        if (hasSavedPlansRef.current) {
+          setWorkspaceView("my_day");
+        } else {
+          setWorkspaceView("new");
+          setStage("intake");
+          document.getElementById("crear-hoja")?.scrollIntoView({ behavior: "smooth" });
+        }
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        window.setTimeout(() => {
+          window.dispatchEvent(new Event("kairos:highlight-attach"));
+        }, 120);
       }
     };
     if (window.location.hash) {
@@ -579,6 +589,7 @@ export function KairosWorkspace() {
       <button
         type="button"
         onClick={() => {
+          setInitialRoleTab("emit");
           setWorkspaceView("new");
           setStage("intake");
         }}
