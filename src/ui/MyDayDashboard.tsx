@@ -158,6 +158,12 @@ export function MyDayDashboard({
 
   const [familyTab, setFamilyTab] = useState<FamilyTabId>("today_chat");
   const [scheduleMode, setScheduleMode] = useState<"today" | "calendar">("today");
+
+  useEffect(() => {
+    const onHighlightAttach = () => setFamilyTab("today_chat");
+    window.addEventListener("kairos:highlight-attach", onHighlightAttach);
+    return () => window.removeEventListener("kairos:highlight-attach", onHighlightAttach);
+  }, []);
   const [editingNoteDoseId, setEditingNoteDoseId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [busyDoseId, setBusyDoseId] = useState<string | null>(null);
@@ -486,9 +492,11 @@ export function MyDayDashboard({
               onClick={() =>
                 onOpenPlanInStudio(plan, activeSaved.planRef, activeSaved.id, activeSaved.label)
               }
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-canvas px-3.5 text-xs font-bold text-fg-primary transition-colors hover:border-accent-primary hover:text-accent-primary"
+              title="Ver información detallada, editar medicinas, recordatorios, PDFs imprimibles y panel de Deska"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-accent-primary px-4 py-2 text-xs font-bold text-accent-foreground shadow-sm ring-1 ring-accent-primary/20 transition-all hover:bg-accent-hover hover:shadow-md"
             >
-              PDFs y Deska →
+              <FileText className="size-4 shrink-0" aria-hidden="true" />
+              <span>Plan detallado, PDFs y Deska →</span>
             </button>
           </div>
         </div>
@@ -545,7 +553,7 @@ export function MyDayDashboard({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <section
             aria-labelledby="myday-doses-heading"
-            className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+            className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-4 shadow-[var(--shadow-card)] sm:p-5 lg:col-span-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id="myday-doses-heading" className="kairos-display text-xl font-bold text-fg-primary">
@@ -719,7 +727,7 @@ export function MyDayDashboard({
             )}
           </section>
 
-          <div className="lg:col-span-6">
+          <div className="min-w-0 lg:col-span-6">
             <FamilyAgentChat savedPlan={activeSaved} />
           </div>
         </div>
@@ -729,7 +737,7 @@ export function MyDayDashboard({
       {familyTab === "memory_docs" && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left: Modular Attributes & Multimodal Clinical Documents */}
-          <div className="flex flex-col gap-5 lg:col-span-6">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
             <section className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)]">
               <ClinicalAttributesEditor
                 title={`Alergias y perfil clínico de ${activeSaved.label}`}
@@ -746,7 +754,7 @@ export function MyDayDashboard({
                     Historial de imágenes y PDFs analizados ({(activeSaved.clinicalDocuments ?? []).length})
                   </h3>
                   <p className="text-[11px] text-fg-secondary">
-                    Cada archivo se guarda resumido en texto simple para ahorrar tokens en todos tus chats.
+                    Cada archivo se guarda resumido para consultarlo rápido en cualquier conversación.
                   </p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-status-verified">
@@ -882,7 +890,7 @@ export function MyDayDashboard({
           </div>
 
           {/* Right: Structured Editable Memory Notes + Clean Audit History */}
-          <div className="flex flex-col gap-5 lg:col-span-6">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
             <section className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="kairos-display text-lg font-bold text-fg-primary">
@@ -1151,7 +1159,7 @@ export function MyDayDashboard({
           {inventory && (
             <section
               aria-labelledby="agent-refill-heading"
-              className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+              className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1293,7 +1301,7 @@ export function MyDayDashboard({
           {visitPacket && (
             <section
               aria-labelledby="agent-visit-heading"
-              className="flex flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+              className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
             >
               <div className="flex flex-col gap-2">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent-primary">

@@ -7,7 +7,12 @@
 
 import { useState } from "react";
 import { Check, Edit3, Plus, Trash2, X } from "lucide-react";
-import { createDeterministicMedId, normalizeIngredientName } from "@/core";
+import {
+  createDeterministicMedId,
+  formatMedicationFrequency,
+  normalizeIngredientName,
+  parseMedicationFrequencyInput,
+} from "@/core";
 import {
   INTAKE_CONDITION_LABELS,
   type IntakeCondition,
@@ -35,17 +40,22 @@ const INTAKE_OPTIONS: IntakeCondition[] = [
   "indistinto",
 ];
 
-const FREQUENCY_OPTIONS: ReadonlyArray<{ value: number; label: string; hours: number | null }> = [
-  { value: 1, label: "1 vez al día (cada 24 h)", hours: 24 },
-  { value: 2, label: "2 veces al día (cada 12 h)", hours: 12 },
-  { value: 3, label: "3 veces al día (cada 8 h)", hours: 8 },
-  { value: 4, label: "4 veces al día (cada 6 h)", hours: 6 },
-  { value: 0, label: "Solo cuando se necesite", hours: null },
+const FREQUENCY_SUGGESTIONS: readonly string[] = [
+  "Cada 24 horas",
+  "Cada 12 horas",
+  "Cada 10 horas",
+  "Cada 8 horas",
+  "Cada 6 horas",
+  "Cada 4 horas",
+  "Solo cuando se necesite",
 ];
 
-function frequencyHoursForTimes(timesPerDay: number): number | null {
-  const match = FREQUENCY_OPTIONS.find((opt) => opt.value === timesPerDay);
-  return match ? match.hours : null;
+function defaultFrequencyDraft(med: MedicationItem): string {
+  if (med.timesPerDay === 0) return "Solo cuando se necesite";
+  if (med.frequencyHours && med.frequencyHours >= 2 && med.frequencyHours <= 24) {
+    return `Cada ${med.frequencyHours} horas`;
+  }
+  return `${med.timesPerDay} ${med.timesPerDay === 1 ? "vez" : "veces"} al día`;
 }
 
 function normalizeManualIngredient(raw: string): string {
@@ -63,26 +73,29 @@ export function MedicationListEditor({
   onAddMedication,
 }: MedicationListEditorProps) {
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editFreqDrafts, setEditFreqDrafts] = useState<Record<string, string>>({});
   const [newMed, setNewMed] = useState<{
     brandName: string;
     activeIngredientEn: string;
     dosage: string;
-    timesPerDay: number;
+    frequencyText: string;
     intakeCondition: IntakeCondition;
     durationDays: string;
   }>({
     brandName: "",
     activeIngredientEn: "",
     dosage: "",
-    timesPerDay: 1,
+    frequencyText: "Cada 24 horas",
     intakeCondition: "con_alimentos",
     durationDays: "",
   });
 
+  const parsedNewFreq = parseMedicationFrequencyInput(newMed.frequencyText);
+
   const handleAddSubmit = () => {
     const brand = newMed.brandName.trim();
     const dose = newMed.dosage.trim();
-    if (!brand || !dose) return;
+    if (!brand || !dose || !parsedNewFreq.ok) return;
 
     const displayIngredient = newMed.activeIngredientEn.trim() || brand;
     const activeEn = normalizeManualIngredient(displayIngredient);
@@ -103,8 +116,8 @@ export function MedicationListEditor({
       activeIngredientEs: displayIngredient,
       activeIngredientEn: activeEn,
       dosage: dose,
-      timesPerDay: newMed.timesPerDay,
-      frequencyHours: frequencyHoursForTimes(newMed.timesPerDay),
+      timesPerDay: parsedNewFreq.timesPerDay,
+      frequencyHours: parsedNewFreq.frequencyHours,
       intakeCondition: newMed.intakeCondition,
       durationDays: validDuration,
       confidence: 1,
@@ -115,7 +128,7 @@ export function MedicationListEditor({
       brandName: "",
       activeIngredientEn: "",
       dosage: "",
-      timesPerDay: 1,
+      frequencyText: "Cada 24 horas",
       intakeCondition: "con_alimentos",
       durationDays: "",
     });
@@ -158,6 +171,12 @@ export function MedicationListEditor({
           </button>
         </div>
       </div>
+
+      <datalist id="kairos-freq-suggestions">
+        {FREQUENCY_SUGGESTIONS.map((item) => (
+          <option key={item} value={item} />
+        ))}
+      </datalist>
 
       {showAddForm && (
         <div className="flex flex-col gap-4 rounded-xl border border-accent-primary/35 bg-accent-soft/45 p-5">
@@ -206,18 +225,23 @@ export function MedicationListEditor({
               <label htmlFor="add-freq" className="text-xs font-bold text-fg-secondary">
                 Frecuencia
               </label>
-              <select
+              <input
                 id="add-freq"
-                value={newMed.timesPerDay}
-                onChange={(e) => setNewMed((p) => ({ ...p, timesPerDay: Number(e.target.value) }))}
-                className="min-h-11 rounded-xl border border-border-strong bg-surface-card px-3 text-sm text-fg-primary"
-              >
-                {FREQUENCY_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                type="text"
+                list="kairos-freq-suggestions"
+                value={newMed.frequencyText}
+                onChange={(e) => setNewMed((p) => ({ ...p, frequencyText: e.target.value }))}
+                aria-invalid={!parsedNewFreq.ok}
+                placeholder="Ej. cada 10 horas o 2 veces al día"
+                className="min-h-11 rounded-xl border border-border-strong bg-surface-card px-3 text-sm text-fg-primary aria-[invalid=true]:border-severity-high"
+              />
+              {parsedNewFreq.ok ? (
+                <p className="text-[11px] font-medium text-status-verified">{parsedNewFreq.summary}</p>
+              ) : (
+                <p role="alert" className="text-[11px] font-bold text-severity-high">
+                  {parsedNewFreq.error}
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="add-cond" className="text-xs font-bold text-fg-secondary">
@@ -261,7 +285,7 @@ export function MedicationListEditor({
             <button
               type="button"
               onClick={handleAddSubmit}
-              disabled={!newMed.brandName.trim() || !newMed.dosage.trim()}
+              disabled={!newMed.brandName.trim() || !newMed.dosage.trim() || !parsedNewFreq.ok}
               className="min-h-11 cursor-pointer rounded-xl bg-accent-primary px-6 text-sm font-bold text-accent-foreground hover:bg-accent-hover disabled:opacity-50"
             >
               Guardar medicamento
@@ -273,6 +297,8 @@ export function MedicationListEditor({
       <div className="flex flex-col gap-3">
         {medications.map((med) => {
           const isEditing = editingMedId === med.id;
+          const editFreqText = editFreqDrafts[med.id] ?? defaultFrequencyDraft(med);
+          const parsedEditFreq = parseMedicationFrequencyInput(editFreqText);
           return (
             <div
               key={med.id}
@@ -296,10 +322,8 @@ export function MedicationListEditor({
                       )}
                     </div>
                     <p className="text-sm text-fg-secondary">
-                      {med.timesPerDay === 0
-                        ? "Solo cuando se necesite"
-                        : `${med.timesPerDay} ${med.timesPerDay === 1 ? "vez" : "veces"} al día`}{" "}
-                      · {INTAKE_CONDITION_LABELS[med.intakeCondition]}
+                      {formatMedicationFrequency(med.timesPerDay, med.frequencyHours)} ·{" "}
+                      {INTAKE_CONDITION_LABELS[med.intakeCondition]}
                       {med.durationDays ? ` · ${med.durationDays} días` : ""}
                     </p>
                   </div>
@@ -394,28 +418,50 @@ export function MedicationListEditor({
                       >
                         Frecuencia
                       </label>
-                      <select
+                      <input
                         id={`edit-${med.id}-freq`}
-                        value={med.timesPerDay}
+                        type="text"
+                        list="kairos-freq-suggestions"
+                        value={editFreqText}
+                        aria-invalid={!parsedEditFreq.ok}
+                        placeholder="Ej. cada 10 horas o 2 veces al día"
                         onChange={(e) => {
-                          const nextTimes = Number(e.target.value);
-                          onUpdateMedication(
-                            med.id,
-                            {
-                              timesPerDay: nextTimes,
-                              frequencyHours: frequencyHoursForTimes(nextTimes),
-                            },
-                            false,
-                          );
+                          const raw = e.target.value;
+                          setEditFreqDrafts((prev) => ({ ...prev, [med.id]: raw }));
+                          const parsed = parseMedicationFrequencyInput(raw);
+                          if (parsed.ok) {
+                            const freqChanged =
+                              parsed.timesPerDay !== med.timesPerDay ||
+                              parsed.frequencyHours !== med.frequencyHours;
+                            onUpdateMedication(
+                              med.id,
+                              {
+                                timesPerDay: parsed.timesPerDay,
+                                frequencyHours: parsed.frequencyHours,
+                                ...(freqChanged && med.preferredTimes && med.preferredTimes.length > 0
+                                  ? {
+                                      preferredTimes:
+                                        parsed.timesPerDay === 0
+                                          ? undefined
+                                          : [med.preferredTimes[0]!],
+                                    }
+                                  : {}),
+                              },
+                              false,
+                            );
+                          }
                         }}
-                        className="min-h-10 rounded-lg border border-border-strong bg-surface-card px-3 text-sm text-fg-primary"
-                      >
-                        {FREQUENCY_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        className="min-h-10 rounded-lg border border-border-strong bg-surface-card px-3 text-sm text-fg-primary aria-[invalid=true]:border-severity-high"
+                      />
+                      {parsedEditFreq.ok ? (
+                        <p className="text-[11px] font-medium text-status-verified">
+                          {parsedEditFreq.summary}
+                        </p>
+                      ) : (
+                        <p role="alert" className="text-[11px] font-bold text-severity-high">
+                          {parsedEditFreq.error}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col gap-1">
                       <label
@@ -468,6 +514,7 @@ export function MedicationListEditor({
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      disabled={!parsedEditFreq.ok}
                       onClick={() => {
                         const trimmedEs = med.activeIngredientEs.trim();
                         if (trimmedEs !== med.activeIngredientEs) {
@@ -482,9 +529,14 @@ export function MedicationListEditor({
                             false,
                           );
                         }
+                        setEditFreqDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[med.id];
+                          return next;
+                        });
                         onEditingMedIdChange(null);
                       }}
-                      className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-accent-primary px-4 text-xs font-bold text-accent-foreground hover:bg-accent-hover"
+                      className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-accent-primary px-4 text-xs font-bold text-accent-foreground hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Check className="size-3.5" aria-hidden="true" />
                       Listo

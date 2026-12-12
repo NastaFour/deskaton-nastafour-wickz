@@ -88,6 +88,14 @@ interface PendingMedDoseQuestion {
   chosenDose: string;
 }
 
+function openTimePicker(el: HTMLInputElement) {
+  try {
+    el.showPicker?.();
+  } catch {
+    // Fallback to native focus on browsers without showPicker()
+  }
+}
+
 export function IntakeForm({
   initialDraft,
   isSubmitting,
@@ -350,37 +358,56 @@ export function IntakeForm({
         return;
       }
 
-      if (!guidedOpen && photos.length === 0 && documents.length === 0) {
+      if (photos.length === 0 && documents.length === 0) {
         const parsed = parseSpanishPrescriptionText(verdict.sanitizedText);
-        if (!patientName.trim() && parsed.inferredPatientName) {
-          setPatientName(parsed.inferredPatientName);
-        }
-        for (const extAllergy of parsed.extractedAllergies) {
-          if (!clinicalAttributes.some((a) => a.label.toLowerCase() === extAllergy.toLowerCase())) {
-            upsertAttribute({
-              id: `attr-parsed-${extAllergy.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-              label: extAllergy,
-              category: "allergy",
-              source: "agent",
-              updatedAt: new Date().toISOString(),
-            });
-          }
-        }
-
-        const missingDoses = parsed.medications
-          .filter((med) => med.dosage === "por confirmar")
-          .map((med) => ({
-            id: med.id,
-            brandName: med.brandName,
-            ingredientEn: med.activeIngredientEn,
-            suggestions: COMMON_DOSES_BY_INGREDIENT[med.activeIngredientEn] ?? ["20 mg", "50 mg"],
-            chosenDose: "",
-          }));
-
-        if (missingDoses.length > 0 || !patientName.trim()) {
-          setMissingDoseQuestions(missingDoses);
-          setGuidedOpen(true);
+        const hasMedicationClue =
+          parsed.medications.length > 0 ||
+          /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug|g|ml|ui|iu|tabletas?|pastillas?|c[aá]psulas?|gotas?|sobres?)\b/i.test(
+            verdict.sanitizedText,
+          ) ||
+          /\b(?:cada\s+\d{1,2}\s*(?:h|hs|hrs|horas?)|veces\s+al\s+d[ií]a|en\s+ayunas|antes\s+de\s+dormir|con\s+alimentos|jarabe|inyecci[oó]n|tabletas?|pastillas?|c[aá]psulas?)\b/i.test(
+            verdict.sanitizedText,
+          );
+        if (!hasMedicationClue) {
+          setGuidedOpen(false);
+          setMissingDoseQuestions([]);
+          setFormError(
+            "¿Qué medicinas va a tomar tu familiar? Escribe al menos un medicamento (ej. Omeprazol 20 mg en ayunas, Losartán 50 mg cada 12 h), sube una foto/PDF o prueba un ejemplo de abajo.",
+          );
           return;
+        }
+
+        if (!guidedOpen) {
+          if (!patientName.trim() && parsed.inferredPatientName) {
+            setPatientName(parsed.inferredPatientName);
+          }
+          for (const extAllergy of parsed.extractedAllergies) {
+            if (!clinicalAttributes.some((a) => a.label.toLowerCase() === extAllergy.toLowerCase())) {
+              upsertAttribute({
+                id: `attr-parsed-${extAllergy.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+                label: extAllergy,
+                category: "allergy",
+                source: "agent",
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          }
+
+          const missingDoses = parsed.medications
+            .filter((med) => med.dosage === "por confirmar")
+            .map((med) => ({
+              id: med.id,
+              brandName: med.brandName,
+              ingredientEn: med.activeIngredientEn,
+              suggestions: COMMON_DOSES_BY_INGREDIENT[med.activeIngredientEn] ?? ["20 mg", "50 mg"],
+              chosenDose: "",
+            }));
+
+          if (missingDoses.length > 0 || !patientName.trim()) {
+            setMissingDoseQuestions(missingDoses);
+            setGuidedOpen(true);
+            return;
+          }
         }
       }
     }
@@ -470,6 +497,7 @@ export function IntakeForm({
           value={freeText}
           onChange={(e) => {
             setFreeText(e.target.value);
+            if (formError) setFormError(null);
             if (guidedOpen) setGuidedOpen(false);
           }}
           onKeyDown={(e) => {
@@ -540,7 +568,20 @@ export function IntakeForm({
         )}
 
         {guidedOpen && (
-          <div className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left">
+          <div
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.target instanceof HTMLInputElement
+              ) {
+                e.preventDefault();
+                handleConfirmGuided();
+              }
+            }}
+            className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left"
+          >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold text-accent-primary">
                 Solo confirma esto para afinar el horario:
@@ -615,14 +656,16 @@ export function IntakeForm({
               </label>
 
               <label className="grid gap-1 text-xs font-bold text-fg-secondary">
-                Hora habitual de desayuno
+                Hora habitual de desayuno (toca para elegir)
                 <input
                   type="time"
                   value={mealSchedule.breakfast}
+                  onClick={(e) => openTimePicker(e.currentTarget)}
                   onChange={(e) =>
                     setMealSchedule((prev) => ({ ...prev, breakfast: e.target.value }))
                   }
-                  className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                  title="Toca en cualquier parte para elegir la hora"
+                  className="kairos-tabular min-h-9 cursor-pointer rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
                 />
               </label>
 
@@ -651,6 +694,22 @@ export function IntakeForm({
                   className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
                 />
               </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card/85 px-3 py-2.5 text-xs">
+              <span className="text-fg-secondary">
+                ¿Tienes historial médico o expediente en PDF/foto?{" "}
+                <span className="font-bold text-fg-primary">(Opcional — pulsa Enter o Saltar si no lo tienes)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => document.getElementById("kairos-intake-doc-picker")?.click()}
+                className="inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-accent-primary/40 bg-accent-soft px-3 text-[11px] font-bold text-accent-primary hover:bg-accent-primary hover:text-accent-foreground"
+              >
+                {documents.length > 0
+                  ? `${documents.length} archivo(s) adjunto(s) · Agregar otro`
+                  : "Adjuntar PDF o expediente"}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -732,10 +791,12 @@ export function IntakeForm({
                   <input
                     type="time"
                     value={mealSchedule[field.key]}
+                    onClick={(e) => openTimePicker(e.currentTarget)}
                     onChange={(e) =>
                       setMealSchedule((prev) => ({ ...prev, [field.key]: e.target.value }))
                     }
-                    className="kairos-tabular min-h-9 rounded-lg border border-border-strong bg-surface-card px-2 text-xs font-bold text-fg-primary"
+                    title="Toca para elegir la hora"
+                    className="kairos-tabular min-h-9 cursor-pointer rounded-lg border border-border-strong bg-surface-card px-2 text-xs font-bold text-fg-primary"
                   />
                 </label>
               ))}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSchedule, parseSpanishPrescriptionText } from "@/core";
+import {
+  buildSchedule,
+  formatMedicationFrequency,
+  parseMedicationFrequencyInput,
+  parseSpanishPrescriptionText,
+} from "@/core";
 
 describe("parseSpanishPrescriptionText", () => {
   it("extracts LATAM brands, doses, frequencies, fasting/food conditions, patient name, and allergies", () => {
@@ -81,5 +86,43 @@ describe("parseSpanishPrescriptionText", () => {
       bedtime: "22:00",
     });
     expect(schedule.map((s) => s.time)).toEqual(["07:30", "08:00", "17:30", "18:00"]);
+  });
+});
+
+describe("parseMedicationFrequencyInput", () => {
+  it("parses valid hourly intervals, N times/day, and PRN phrases", () => {
+    expect(parseMedicationFrequencyInput("cada 10 horas")).toEqual({
+      ok: true,
+      timesPerDay: 2,
+      frequencyHours: 10,
+      summary: "Cada 10 h (2 tomas/día)",
+    });
+    expect(parseMedicationFrequencyInput("c/8h")).toEqual({
+      ok: true,
+      timesPerDay: 3,
+      frequencyHours: 8,
+      summary: "Cada 8 h (3 tomas/día)",
+    });
+    expect(parseMedicationFrequencyInput("3 veces al día")).toEqual({
+      ok: true,
+      timesPerDay: 3,
+      frequencyHours: 8,
+      summary: "3 veces al día (cada 8 h)",
+    });
+    expect(parseMedicationFrequencyInput("solo cuando se necesite")).toEqual({
+      ok: true,
+      timesPerDay: 0,
+      frequencyHours: null,
+      summary: "Solo cuando se necesite (sin horario fijo)",
+    });
+    expect(formatMedicationFrequency(2, 10)).toBe("Cada 10 horas (2 veces al día)");
+  });
+
+  it("rejects out-of-range intervals, unitless numbers, and free garbage text", () => {
+    expect(parseMedicationFrequencyInput("").ok).toBe(false);
+    expect(parseMedicationFrequencyInput("cada 1 hora").ok).toBe(false);
+    expect(parseMedicationFrequencyInput("cada 48 horas").ok).toBe(false);
+    expect(parseMedicationFrequencyInput("10").ok).toBe(false);
+    expect(parseMedicationFrequencyInput("hola").ok).toBe(false);
   });
 });

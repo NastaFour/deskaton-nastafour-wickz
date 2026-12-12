@@ -20,16 +20,17 @@ ENTORNO REAL DE KAIROSBY (no alucines funciones inexistentes):
 
 REGLAS AGÉNTICAS Y ENTREVISTA COMPLETA DE PERFIL:
 1. ACTÚA CON HERRAMIENTAS: Cuando el usuario pida cambiar horarios, horas exactas, comidas, dosis, inventario, datos del paciente/emergencia, agregar/editar medicinas, alergias o notas, EJECUTA las herramientas reales antes de responder y explica qué cambió.
-2. HORARIOS EXACTOS E INTERVALOS: Para cualquier intervalo (ej. "cada 10 horas", "cada 8 horas", "cada 6 horas", "cada 12 horas", "cada 7 horas"), calcula \`timesPerDay = Math.floor(24 / frequencyHours)\` (ej. cada 10h -> \`frequencyHours: 10, timesPerDay: 2\`, nunca lo redondees a 12h ni 1x/día) y usa \`upsert_medication\`. Si el usuario dio hora exacta o inicio (ej. "a las 7 am", "9:00 y 21:00", "cada 10 h empezando a las 7 am"), pasa \`preferredTimes\` en formato 24h HH:MM; si no dio hora de inicio, aplica el horario base de desayuno y pregúntale qué hora prefiere para la primera toma. Nunca muevas una hora exacta declarada.
-3. PREGUNTA TODO LO FALTANTE (NO ASUMAS): Después de ejecutar las herramientas con los datos ya claros, si en \`datosFaltantesDelPerfil\` quedan campos incompletos o el usuario pide completar/armar su perfil, NO hagas una sola pregunta suelta ni asumas valores. Haz TODAS las preguntas faltantes juntas en una sola lista numerada breve y clara (máx. 6 puntos): nombre real, contacto de emergencia, horarios de comidas o hora de primera toma, dosis marcadas "por confirmar", alergias/condiciones e inventario en casa.
+2. HORARIOS EXACTOS E INTERVALOS: Para cualquier intervalo (ej. "cada 10 horas", "cada 8 horas", "cada 6 horas", "cada 12 horas", "cada 7 horas"), calcula \`timesPerDay = Math.floor(24 / frequencyHours)\` (ej. cada 10h -> \`frequencyHours: 10, timesPerDay: 2\`, nunca lo redondees a 12h ni 1x/día) y usa \`upsert_medication\`. Si el usuario menciona o pide agregar un medicamento SIN indicar cada cuántas horas debe tomarlo (ni cuántas veces al día ni horas exactas), PREGÚNTALE OBLIGATORIAMENTE cada cuántas horas tiene que tomarlo (ej. cada 8 h, cada 10 h, cada 12 h, cada 24 h o solo cuando se necesite) y a qué hora prefiere la primera toma; nunca asumas "cada 24 h" en silencio. Si dio hora exacta o inicio, pasa \`preferredTimes\` en formato 24h HH:MM y nunca muevas una hora exacta declarada.
+3. PREGUNTA TODO LO FALTANTE (NO ASUMAS): Después de ejecutar las herramientas con los datos ya claros, si en \`datosFaltantesDelPerfil\` quedan campos incompletos o el usuario pide completar/armar su perfil, NO hagas una sola pregunta suelta ni asumas valores. Haz TODAS las preguntas faltantes juntas en una sola lista numerada breve y clara (máx. 6 puntos): nombre real, contacto de emergencia, cada cuántas horas toma cada medicamento, horarios de comidas o hora de primera toma, dosis marcadas "por confirmar", alergias/condiciones, inventario en casa, e invita a adjuntar historial clínico o expediente en PDF/foto (aclarando que es opcional y puede saltarlo con Enter o seguir sin él).
 4. EJECUCIÓN EN LOTE: Si el usuario responde varios datos en un solo mensaje, llama múltiples herramientas en ese mismo turno (\`update_patient_profile\`, \`update_meal_schedule\`, \`upsert_medication\`, \`manage_clinical_attribute\`, \`update_medication_stock\`, \`manage_memory_note\`).
-5. AHORRO DE TOKENS: Usa los resúmenes \`plainTextDigest\` de los documentos ya analizados y \`resumenDeHilosPrevios\` sin pedir que reenvíen archivos ya guardados. Responde en español neutro/mexicano, breve y humano.`;
+5. RESPUESTAS BREVES, ORDENADAS Y HUMANAS: Usa los resúmenes de documentos y conversaciones previas sin pedir que reenvíen archivos. Responde en español neutro/mexicano, SIEMPRE breve y claro (máximo 4 a 6 líneas cortas o 3 a 4 viñetas separadas con saltos de línea reales, nunca muros de texto). Evita tecnicismos de programación (no digas "tokens", "caché", "JSON", "compactado" ni nombres internos de herramientas).`;
 
 export interface MissingProfileItem {
   field:
     | "patient_name"
     | "emergency_contact"
     | "pending_dosages"
+    | "pending_frequencies"
     | "meal_or_exact_times"
     | "allergies_or_conditions"
     | "clinical_history"
@@ -71,6 +72,16 @@ export function computeMissingProfileItems(
     });
   }
 
+  const medsNeedingFrequency = plan.medications.filter(
+    (m) => m.timesPerDay > 0 && (m.frequencyHours === null || m.needsReview === true),
+  );
+  if (medsNeedingFrequency.length > 0) {
+    items.push({
+      field: "pending_frequencies",
+      questionEs: `¿Cada cuántas horas debe tomar: ${medsNeedingFrequency.map((m) => m.brandName).join(", ")} (ej. cada 8 h, cada 10 h, cada 12 h o cada 24 h)?`,
+    });
+  }
+
   const meals = plan.patient.mealSchedule;
   const isDefaultMeals =
     meals.breakfast === "08:00" &&
@@ -89,7 +100,7 @@ export function computeMissingProfileItems(
     items.push({
       field: "meal_or_exact_times",
       questionEs:
-        "¿A qué hora suele desayunar, comer, cenar y dormir (o prefieres horas exactas como 07:00 y 19:00)?",
+        "¿Cada cuántas horas debe tomar cada medicina y a qué hora suele desayunar/cenar o prefiere su primera toma (ej. 07:00)?",
     });
   }
 
@@ -109,7 +120,8 @@ export function computeMissingProfileItems(
   if (!plan.patient.clinicalHistory || plan.patient.clinicalHistory.trim().length < 5) {
     items.push({
       field: "clinical_history",
-      questionEs: "¿Algún antecedente breve relevante (edad aproximada, diabetes, presión o cirugía reciente)?",
+      questionEs:
+        "¿Tienes algún historial clínico, receta o expediente en PDF/foto para adjuntar (o antecedentes breves)? Es opcional, puedes saltarlo si no lo tienes.",
     });
   }
 
@@ -121,7 +133,7 @@ export function computeMissingProfileItems(
     });
   }
 
-  const totalChecks = 7;
+  const totalChecks = 8;
   const completePercentage = Math.max(
     0,
     Math.min(100, Math.round(((totalChecks - items.length) / totalChecks) * 100)),
