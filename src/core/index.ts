@@ -105,8 +105,11 @@ export {
 
 export {
   parseSpanishPrescriptionText,
+  parseMedicationFrequencyInput,
+  formatMedicationFrequency,
   COMMON_DOSES_BY_INGREDIENT,
   type ParsedFreeTextResult,
+  type ParsedFrequencyInput,
 } from "./text-intake-parser";
 
 export {

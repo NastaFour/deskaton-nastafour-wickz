@@ -342,3 +342,90 @@ export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextRes
     warnings,
   };
 }
+
+export type ParsedFrequencyInput =
+  | { ok: true; timesPerDay: number; frequencyHours: number | null; summary: string }
+  | { ok: false; error: string };
+
+export function parseMedicationFrequencyInput(raw: string): ParsedFrequencyInput {
+  const plain = stripDiacritics(raw).trim().toLowerCase().replace(/\s+/g, " ");
+  if (!plain) {
+    return {
+      ok: false,
+      error: 'Escribe una frecuencia (ej. "cada 10 horas", "2 veces al día" o "solo cuando se necesite").',
+    };
+  }
+
+  if (
+    /^(?:solo\s+cuando\s+se\s+necesite|segun\s+necesidad|prn|si\s+hay\s+dolor|si\s+tiene\s+dolor|en\s+caso\s+de\s+dolor|sin\s+horario(?:\s+fijo)?)$/.test(
+      plain,
+    )
+  ) {
+    return {
+      ok: true,
+      timesPerDay: 0,
+      frequencyHours: null,
+      summary: "Solo cuando se necesite (sin horario fijo)",
+    };
+  }
+
+  const hourlyMatch =
+    plain.match(/^(?:cada|c\/)\s*(\d{1,3})\s*(?:h|hs|hrs|horas?)$/) ??
+    plain.match(/^c\/\s*(\d{1,3})$/) ??
+    plain.match(/^(\d{1,3})\s*(?:h|hs|hrs|horas?)$/);
+  if (hourlyMatch) {
+    const hours = Number.parseInt(hourlyMatch[1]!, 10);
+    if (!Number.isFinite(hours) || hours < 2 || hours > 24) {
+      return {
+        ok: false,
+        error: "El intervalo debe estar entre cada 2 h y cada 24 h.",
+      };
+    }
+    const timesPerDay = Math.max(1, Math.min(6, Math.floor(24 / hours)));
+    return {
+      ok: true,
+      timesPerDay,
+      frequencyHours: hours,
+      summary: `Cada ${hours} h (${timesPerDay} ${timesPerDay === 1 ? "toma" : "tomas"}/día)`,
+    };
+  }
+
+  const timesMatch =
+    plain.match(/^(\d{1,2})\s*(?:vez|veces)\s*(?:al|por)?\s*dia(?:\s*\([^)]*\))?$/) ??
+    plain.match(/^(\d{1,2})\s*(?:x|\/dia|tomas?(?:\s+al\s+dia)?)$/);
+  if (timesMatch) {
+    const times = Number.parseInt(timesMatch[1]!, 10);
+    if (!Number.isFinite(times) || times < 1 || times > 6) {
+      return {
+        ok: false,
+        error: "Se permiten entre 1 y 6 tomas al día.",
+      };
+    }
+    const frequencyHours = Math.round(24 / times);
+    return {
+      ok: true,
+      timesPerDay: times,
+      frequencyHours,
+      summary: `${times} ${times === 1 ? "vez" : "veces"} al día (cada ${frequencyHours} h)`,
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'Formato inválido. Usa "cada 10 horas", "2 veces al día" o "solo cuando se necesite".',
+  };
+}
+
+export function formatMedicationFrequency(
+  timesPerDay: number,
+  frequencyHours: number | null,
+): string {
+  if (timesPerDay === 0) return "Solo cuando se necesite";
+  if (frequencyHours !== null && frequencyHours >= 2 && frequencyHours <= 24) {
+    if (![6, 8, 12, 24].includes(frequencyHours)) {
+      return `Cada ${frequencyHours} horas (${timesPerDay} ${timesPerDay === 1 ? "vez" : "veces"} al día)`;
+    }
+    return `${timesPerDay} ${timesPerDay === 1 ? "vez" : "veces"} al día (cada ${frequencyHours} h)`;
+  }
+  return `${timesPerDay} ${timesPerDay === 1 ? "vez" : "veces"} al día`;
+}
