@@ -15,7 +15,7 @@ import {
   setCachedAlertSummaries,
   setCachedDocumentAnalysis,
 } from "@/server/ai-cache";
-import { runFamilyChatAgent, type GeminiChatGenerator } from "@/server/care-chat-agent";
+import { executeChatToolCall, runFamilyChatAgent, type GeminiChatGenerator } from "@/server/care-chat-agent";
 import { fileCareStore } from "@/server/care-store";
 import {
   classifyGeminiFailure,
@@ -521,5 +521,101 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
     });
     const updated = afterRoll.plans.find((p) => p.id === planId)!;
     expect(updated.threadTokenStats?.estimatedContextTokens).toBeLessThan(100);
+  });
+
+  it("recalculates every-10h interval cleanly even when updating an existing med with old preferredTimes", async () => {
+    const basePlan = buildStarDemoCarePlan();
+    const withOldTimes = {
+      ...basePlan,
+      medications: [
+        ...basePlan.medications,
+        {
+          id: "med-amox-old",
+          brandName: "Amoxicilina",
+          activeIngredientEs: "Amoxicilina",
+          activeIngredientEn: "amoxicillin",
+          dosage: "500 mg",
+          frequencyHours: 12,
+          timesPerDay: 2,
+          intakeCondition: "indistinto" as const,
+          preferredTimes: ["08:00", "20:00"],
+        },
+      ],
+    };
+
+    const toolState1 = {
+      plan: structuredClone(withOldTimes),
+      planChanged: false,
+      stock: {},
+      stockChanged: false,
+      memoryNotes: [],
+      memoryChanged: false,
+      memoryIdsSaved: [],
+      doseStatusUpdates: [],
+      todayAdjustedSlots: [],
+      toolExecutions: [],
+      highestRisk: "bajo" as const,
+      doctorQuestions: [],
+      dateKey: "2026-12-12",
+    };
+
+    const res1 = await executeChatToolCall(
+      "upsert_medication",
+      {
+        brandName: "Amoxicilina",
+        dosage: "500 mg",
+        timesPerDay: 2,
+        frequencyHours: 10,
+        intakeCondition: "indistinto",
+        reason: "Cambiar a cada 10 horas",
+      },
+      toolState1,
+    );
+    expect(res1.ok).toBe(true);
+    const amox1 = toolState1.plan.medications.find((m) => m.id === "med-amox-old");
+    expect(amox1?.preferredTimes).toEqual(["08:00"]);
+    expect(
+      toolState1.plan.schedule
+        .filter((s) => s.medications.some((e) => e.medicationId === "med-amox-old"))
+        .map((s) => s.time),
+    ).toEqual(["08:00", "18:00"]);
+
+    // Also auto-corrects timesPerDay when caller sends timesPerDay: 1 with frequencyHours: 10.
+    const toolState2 = {
+      plan: buildStarDemoCarePlan(),
+      planChanged: false,
+      stock: {},
+      stockChanged: false,
+      memoryNotes: [],
+      memoryChanged: false,
+      memoryIdsSaved: [],
+      doseStatusUpdates: [],
+      todayAdjustedSlots: [],
+      toolExecutions: [],
+      highestRisk: "bajo" as const,
+      doctorQuestions: [],
+      dateKey: "2026-12-12",
+    };
+    const res2 = await executeChatToolCall(
+      "upsert_medication",
+      {
+        brandName: "Ciprofloxacino",
+        dosage: "500 mg",
+        timesPerDay: 1,
+        frequencyHours: 10,
+        intakeCondition: "indistinto",
+        reason: "Antibiótico cada 10 horas",
+      },
+      toolState2,
+    );
+    expect(res2.ok).toBe(true);
+    const cipro = toolState2.plan.medications.find((m) => m.activeIngredientEn === "ciprofloxacin");
+    expect(cipro?.timesPerDay).toBe(2);
+    expect(cipro?.frequencyHours).toBe(10);
+    expect(
+      toolState2.plan.schedule
+        .filter((s) => s.medications.some((e) => e.medicationId === cipro?.id))
+        .map((s) => s.time),
+    ).toEqual(["08:00", "18:00"]);
   });
 });

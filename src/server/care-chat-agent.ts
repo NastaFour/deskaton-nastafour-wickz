@@ -871,16 +871,14 @@ export async function executeChatToolCall(
     const brandName = getStringArg(args, "brandName");
     const activeIngredientEs = getStringArg(args, "activeIngredientEs") || brandName;
     const dosage = getStringArg(args, "dosage");
-    const timesPerDay =
+    const rawTimesPerDay =
       typeof args.timesPerDay === "number" && Number.isFinite(args.timesPerDay)
         ? Math.max(0, Math.min(6, Math.round(args.timesPerDay)))
-        : 1;
-    const frequencyHours =
+        : undefined;
+    const rawFrequencyHours =
       typeof args.frequencyHours === "number" && Number.isFinite(args.frequencyHours)
         ? Math.max(1, Math.min(168, Math.round(args.frequencyHours)))
-        : timesPerDay > 0
-          ? Math.round(24 / timesPerDay)
-          : null;
+        : undefined;
     const rawCondition = getStringArg(args, "intakeCondition") ?? "indistinto";
     const intakeCondition = (
       ["ayunas", "con_alimentos", "antes_de_dormir", "indistinto"].includes(rawCondition)
@@ -903,6 +901,26 @@ export async function executeChatToolCall(
           .map((t) => t.trim())
           .slice(0, 6)
       : undefined;
+
+    let effectiveTimesPerDay = rawTimesPerDay ?? (rawPreferred?.length ? rawPreferred.length : 1);
+    if (rawPreferred && rawPreferred.length >= 2 && effectiveTimesPerDay < rawPreferred.length) {
+      effectiveTimesPerDay = rawPreferred.length;
+    }
+    const frequencyHours =
+      rawFrequencyHours !== undefined
+        ? rawFrequencyHours
+        : effectiveTimesPerDay > 0
+          ? Math.round(24 / effectiveTimesPerDay)
+          : null;
+    if (
+      rawTimesPerDay !== 0 &&
+      frequencyHours !== null &&
+      frequencyHours >= 2 &&
+      frequencyHours <= 12 &&
+      effectiveTimesPerDay <= 1
+    ) {
+      effectiveTimesPerDay = Math.max(2, Math.min(6, Math.floor(24 / frequencyHours)));
+    }
     const durationDays =
       typeof args.durationDays === "number" && Number.isFinite(args.durationDays)
         ? Math.max(1, Math.min(365, Math.round(args.durationDays)))
@@ -921,11 +939,18 @@ export async function executeChatToolCall(
         ? existingMed.id
         : `med-${normalizedEn.replace(/[^a-z0-9]+/g, "-").slice(0, 24)}-${crypto.randomUUID().slice(0, 4)}`;
 
+    const freqChanged =
+      existingMed !== undefined &&
+      (existingMed.frequencyHours !== frequencyHours ||
+        existingMed.timesPerDay !== effectiveTimesPerDay);
+
     const preservedPreferred =
       rawPreferred && rawPreferred.length > 0
         ? rawPreferred
-        : timesPerDay > 0 && existingMed?.preferredTimes && existingMed.preferredTimes.length > 0
-          ? existingMed.preferredTimes
+        : effectiveTimesPerDay > 0 && existingMed?.preferredTimes && existingMed.preferredTimes.length > 0
+          ? freqChanged
+            ? [existingMed.preferredTimes[0]!]
+            : existingMed.preferredTimes
           : undefined;
     const preservedDuration = durationDays ?? existingMed?.durationDays;
 
@@ -936,7 +961,7 @@ export async function executeChatToolCall(
       activeIngredientEn: normalizedEn,
       dosage: dosage.slice(0, 60),
       frequencyHours,
-      timesPerDay,
+      timesPerDay: effectiveTimesPerDay,
       intakeCondition,
       ...(preservedPreferred ? { preferredTimes: preservedPreferred } : {}),
       ...(preservedDuration !== undefined ? { durationDays: preservedDuration } : {}),
@@ -993,7 +1018,7 @@ export async function executeChatToolCall(
         [targetId]: {
           medicationId: targetId,
           pillsRemaining,
-          pillsPerDay: Math.max(1, timesPerDay),
+          pillsPerDay: Math.max(1, effectiveTimesPerDay),
           updatedAt: new Date().toISOString(),
         },
       };
@@ -1003,7 +1028,7 @@ export async function executeChatToolCall(
     state.toolExecutions.push({
       tool: name,
       summary: `${existingIdx >= 0 ? "Actualizó" : "Agregó"} ${nextMed.brandName} ${nextMed.dosage}${rawPreferred?.length ? ` (${rawPreferred.join(", ")})` : ""}`,
-      after: nextMed.preferredTimes?.join(", ") || `${timesPerDay}x/día`,
+      after: nextMed.preferredTimes?.join(", ") || `${effectiveTimesPerDay}x/día`,
       status: "applied",
     });
     return {

@@ -146,11 +146,15 @@ function parseFrequency(clausePlain: string): { timesPerDay: number; frequencyHo
   if (/\b(segun necesidad|si hay dolor|si tiene dolor|si presenta|prn|en caso de)\b/i.test(clausePlain)) {
     return { timesPerDay: 0, frequencyHours: null };
   }
-  const everyMatch = clausePlain.match(/\b(?:cada|c\/)\s*(24|12|8|6|4)\s*(?:h|hs|hrs|horas?)?\b/i);
+  const everyMatch =
+    clausePlain.match(/\b(?:cada|c\/)\s*(\d{1,2})\s*(?:h|hs|hrs|horas?)\b/i) ??
+    clausePlain.match(/\bc\/\s*(24|12|8|6|4)\b/i);
   if (everyMatch) {
     const hours = Number.parseInt(everyMatch[1]!, 10);
-    const times = Math.max(1, Math.min(6, Math.round(24 / hours)));
-    return { timesPerDay: times, frequencyHours: hours };
+    if (hours >= 2 && hours <= 24) {
+      const times = Math.max(1, Math.min(6, Math.floor(24 / hours)));
+      return { timesPerDay: times, frequencyHours: hours };
+    }
   }
   const timesMatch = clausePlain.match(/\b([1-4])\s*(?:vez|veces)\s*(?:al|por)\s*d[ií]a\b/i);
   if (timesMatch) {

@@ -225,4 +225,70 @@ describe("exact clock schedules and parser", () => {
     expect(amox?.timesPerDay).toBe(3);
     expect(amox?.frequencyHours).toBe(8);
   });
+
+  it("supports custom hourly intervals such as every 10h and every 4h without +/-15m consolidation drift", () => {
+    const every10NoAnchor: MedicationItem = {
+      id: "med-para-10h",
+      brandName: "Paracetamol",
+      activeIngredientEs: "Paracetamol",
+      activeIngredientEn: "acetaminophen",
+      dosage: "500 mg",
+      frequencyHours: 10,
+      timesPerDay: 2,
+      intakeCondition: "indistinto",
+    };
+    const every10WithAnchor: MedicationItem = {
+      id: "med-amox-10h",
+      brandName: "Amoxicilina",
+      activeIngredientEs: "Amoxicilina",
+      activeIngredientEn: "amoxicillin",
+      dosage: "500 mg",
+      frequencyHours: 10,
+      timesPerDay: 2,
+      intakeCondition: "indistinto",
+      preferredTimes: ["07:30"],
+    };
+    const every4: MedicationItem = {
+      id: "med-para-4h",
+      brandName: "Paracetamol",
+      activeIngredientEs: "Paracetamol",
+      activeIngredientEn: "acetaminophen",
+      dosage: "500 mg",
+      frequencyHours: 4,
+      timesPerDay: 6,
+      intakeCondition: "indistinto",
+    };
+
+    expect(buildSchedule([every10NoAnchor], DEMO_PATIENT.mealSchedule).schedule.map((s) => s.time)).toEqual([
+      "08:00",
+      "18:00",
+    ]);
+    expect(buildSchedule([every10WithAnchor], DEMO_PATIENT.mealSchedule).schedule.map((s) => s.time)).toEqual([
+      "07:30",
+      "17:30",
+    ]);
+    expect(buildSchedule([every4], DEMO_PATIENT.mealSchedule).schedule.map((s) => s.time)).toEqual([
+      "08:00",
+      "12:00",
+      "16:00",
+      "20:00",
+      "00:00",
+      "04:00",
+    ]);
+
+    const nearbyFixed: MedicationItem = {
+      id: "med-losartan-near",
+      brandName: "Losartán",
+      activeIngredientEs: "Losartán",
+      activeIngredientEn: "losartan",
+      dosage: "50 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "indistinto",
+      preferredTimes: ["18:10"],
+    };
+    expect(
+      buildSchedule([every10NoAnchor, nearbyFixed], DEMO_PATIENT.mealSchedule).schedule.map((s) => s.time),
+    ).toEqual(["08:00", "18:00", "18:10"]);
+  });
 });
