@@ -4,3 +4,4 @@
  */
 export * from "./care-plan";
 export * from "./api-contracts";
+export * from "./account";

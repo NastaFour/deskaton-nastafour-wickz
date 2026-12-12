@@ -122,8 +122,109 @@ export const DEMO_MEDICATIONS: MedicationItem[] = [
   },
 ];
 
+export const STAR_DEMO_PATIENT: PatientProfile = {
+  ...DEMO_PATIENT,
+};
+
+export const STAR_DEMO_MEDICATIONS: MedicationItem[] = [
+  {
+    id: createDeterministicMedId("levothyroxine", "50 mcg"),
+    brandName: "Eutirox (Levotiroxina)",
+    activeIngredientEs: "Levotiroxina",
+    activeIngredientEn: "levothyroxine",
+    dosage: "50 mcg",
+    frequencyHours: 24,
+    timesPerDay: 1,
+    intakeCondition: "ayunas",
+    notes: "1 tableta al despertar, sola con agua natural",
+    confidence: 0.96,
+    needsReview: false,
+  },
+  ...DEMO_MEDICATIONS,
+];
+
+export const DON_ROBERTO_PATIENT: PatientProfile = {
+  id: createDeterministicPatientId("Don Roberto Silva", "+52 55 8390 2214"),
+  name: "Don Roberto Silva",
+  allergies: ["Aspirina"],
+  emergencyContact: {
+    name: "Laura Silva",
+    relation: "Hija",
+    phone: "+52 55 8390 2214",
+  },
+  mealSchedule: {
+    breakfast: "07:30",
+    lunch: "14:00",
+    dinner: "19:30",
+    bedtime: "22:00",
+  },
+};
+
+export const DON_ROBERTO_MEDICATIONS: MedicationItem[] = [
+  {
+    id: createDeterministicMedId("furosemide", "40 mg"),
+    brandName: "Lasix (Furosemida)",
+    activeIngredientEs: "Furosemida",
+    activeIngredientEn: "furosemide",
+    dosage: "40 mg",
+    frequencyHours: 24,
+    timesPerDay: 1,
+    intakeCondition: "antes_de_dormir",
+    notes: "Indicada por error al dormir; el Auditor sugiere horario diurno",
+    confidence: 0.92,
+    needsReview: false,
+  },
+  {
+    id: createDeterministicMedId("simvastatin", "20 mg"),
+    brandName: "Simvastatina",
+    activeIngredientEs: "Simvastatina",
+    activeIngredientEn: "simvastatin",
+    dosage: "20 mg",
+    frequencyHours: 24,
+    timesPerDay: 1,
+    intakeCondition: "indistinto",
+    notes: "Estatina de vida media corta",
+    confidence: 0.95,
+    needsReview: false,
+  },
+  {
+    id: createDeterministicMedId("warfarin", "5 mg"),
+    brandName: "Warfarina",
+    activeIngredientEs: "Warfarina",
+    activeIngredientEn: "warfarin",
+    dosage: "5 mg",
+    frequencyHours: 24,
+    timesPerDay: 1,
+    intakeCondition: "con_alimentos",
+    notes: "Anticoagulante oral",
+    confidence: 0.94,
+    needsReview: false,
+  },
+  {
+    id: createDeterministicMedId("aspirin", "100 mg"),
+    brandName: "Aspirina Protect",
+    activeIngredientEs: "Ácido acetilsalicílico",
+    activeIngredientEn: "aspirin",
+    dosage: "100 mg",
+    frequencyHours: 24,
+    timesPerDay: 1,
+    intakeCondition: "con_alimentos",
+    notes: "Confirmar por alergia declarada a Aspirina",
+    confidence: 0.71,
+    needsReview: true,
+  },
+];
+
 export function buildDemoCarePlan(): CarePlan {
   return buildFixture(DEMO_PATIENT, DEMO_MEDICATIONS);
+}
+
+export function buildStarDemoCarePlan(): CarePlan {
+  return buildFixture(STAR_DEMO_PATIENT, STAR_DEMO_MEDICATIONS);
+}
+
+export function buildDonRobertoCarePlan(): CarePlan {
+  return buildFixture(DON_ROBERTO_PATIENT, DON_ROBERTO_MEDICATIONS);
 }
 
 export function buildPaperRehearsalPlan(): CarePlan {
