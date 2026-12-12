@@ -35,7 +35,7 @@ export function ScrollStoryShowcase() {
         rightImageSrc="/art/story-zone-2.jpg"
         variant="story"
       >
-        <div className="mx-auto flex max-w-5xl flex-col gap-10 px-5 py-12 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-10 sm:gap-10 sm:px-6 sm:py-14 lg:px-8">
           <div className="mx-auto max-w-xl rounded-2xl bg-surface-canvas/75 px-4 py-2 text-center backdrop-blur-[2px]">
             <h2 id="story-heading" className="kairos-display text-2xl font-bold text-fg-primary sm:text-3xl">
               Agentes que actúan por tu familia
@@ -46,9 +46,9 @@ export function ScrollStoryShowcase() {
           </div>
 
       {/* Asymmetric Editorial Bento */}
-      <motion.div style={{ y: subtleLift }} className="grid grid-cols-1 gap-4 md:grid-cols-12">
+      <motion.div style={{ y: subtleLift }} className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Bento 1 (Wide 7 cols): Interactive Conflict Separation Preview */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-6 shadow-[var(--shadow-card)] md:col-span-7">
+        <article className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-primary">
@@ -87,10 +87,10 @@ export function ScrollStoryShowcase() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 rounded-2xl border border-border-subtle bg-surface-canvas p-4">
-            <div className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-card px-3.5 py-2.5 text-sm">
-              <div className="flex items-center gap-2.5">
-                <span className="kairos-clinical-sans kairos-tabular font-bold text-fg-primary">07:15</span>
+          <div className="flex flex-col gap-2 rounded-2xl border border-border-subtle bg-surface-canvas p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card px-3.5 py-2.5 text-sm">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="kairos-clinical-sans kairos-tabular shrink-0 font-bold text-fg-primary">07:15</span>
                 <span className="font-bold text-fg-primary">Eutirox 50 mcg</span>
               </div>
               <span className="rounded-full bg-block-manana-soft px-2.5 py-0.5 text-[11px] font-bold text-block-manana">
@@ -102,14 +102,14 @@ export function ScrollStoryShowcase() {
               layout
               transition={{ type: "spring", stiffness: 360, damping: 28 }}
               className={cn(
-                "flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm",
+                "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm",
                 resolved
                   ? "border-status-verified/40 bg-status-verified-soft/45"
                   : "border-severity-high/45 bg-severity-high-soft/75",
               )}
             >
-              <div className="flex items-center gap-2.5">
-                <span className="kairos-clinical-sans kairos-tabular font-bold text-fg-primary">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="kairos-clinical-sans kairos-tabular shrink-0 font-bold text-fg-primary">
                   {resolved ? "12:15" : "07:15"}
                 </span>
                 <span className="font-bold text-fg-primary">Carbonato de calcio 600 mg</span>
@@ -129,7 +129,7 @@ export function ScrollStoryShowcase() {
         </article>
 
         {/* Bento 2 (5 cols): Live Notification Mockup + Autonomous User Agents */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-6 shadow-[var(--shadow-card)] md:col-span-5">
+        <article className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] sm:p-6 lg:col-span-5">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-accent-primary">
               Mi Día · Seguimiento activo
@@ -164,8 +164,8 @@ export function ScrollStoryShowcase() {
         </article>
 
         {/* Bento 3 (Full width compact): Fridge PDF + Deska Offline Panel */}
-        <article className="flex flex-wrap items-center justify-between gap-5 rounded-3xl border border-border-subtle bg-surface-card px-6 py-5 shadow-[var(--shadow-card)] md:col-span-12">
-          <div className="max-w-lg">
+        <article className="flex min-w-0 flex-wrap items-center justify-between gap-5 rounded-3xl border border-border-subtle bg-surface-card px-5 py-5 shadow-[var(--shadow-card)] sm:px-6 lg:col-span-12">
+          <div className="min-w-0 max-w-lg">
             <h3 className="kairos-display text-xl font-bold text-fg-primary">
               Listo en papel para el refrigerador y en tu computadora
             </h3>
@@ -174,7 +174,7 @@ export function ScrollStoryShowcase() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="flex -rotate-2 items-center gap-2 rounded-2xl border border-border-subtle bg-surface-canvas px-4 py-3 text-xs font-bold text-fg-primary shadow-xs">
               <span className="flex size-6 items-center justify-center rounded-md border border-fg-primary bg-surface-card text-accent-primary">
                 <Check className="size-4" aria-hidden="true" />
@@ -192,9 +192,9 @@ export function ScrollStoryShowcase() {
       {/* Ultra-Concise Refrigerator Loop Section */}
       <div
         id="papel-y-medico"
-        className="grid items-center gap-8 rounded-3xl border border-border-subtle bg-surface-card/90 p-6 shadow-[var(--shadow-card)] lg:grid-cols-[0.82fr_1.18fr] lg:p-8"
+        className="grid items-center gap-6 overflow-hidden rounded-3xl border border-border-subtle bg-surface-card/90 p-5 shadow-[var(--shadow-card)] sm:gap-8 sm:p-6 lg:grid-cols-[0.82fr_1.18fr] lg:p-8"
       >
-        <div className="flex flex-col items-start gap-3">
+        <div className="flex min-w-0 flex-col items-start gap-3">
           <h3 className="kairos-display text-2xl font-bold leading-snug text-fg-primary sm:text-3xl">
             Sin celular para el adulto mayor. Reporte listo para el médico.
           </h3>
@@ -214,7 +214,9 @@ export function ScrollStoryShowcase() {
           </a>
         </div>
 
-        <HandoffPreview />
+        <div className="min-w-0 w-full">
+          <HandoffPreview />
+        </div>
       </div>
         </div>
       </InteractiveHeroBackdrop>

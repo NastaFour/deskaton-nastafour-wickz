@@ -553,7 +553,7 @@ export function MyDayDashboard({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <section
             aria-labelledby="myday-doses-heading"
-            className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+            className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-4 shadow-[var(--shadow-card)] sm:p-5 lg:col-span-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id="myday-doses-heading" className="kairos-display text-xl font-bold text-fg-primary">
@@ -727,7 +727,7 @@ export function MyDayDashboard({
             )}
           </section>
 
-          <div className="lg:col-span-6">
+          <div className="min-w-0 lg:col-span-6">
             <FamilyAgentChat savedPlan={activeSaved} />
           </div>
         </div>
@@ -737,7 +737,7 @@ export function MyDayDashboard({
       {familyTab === "memory_docs" && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left: Modular Attributes & Multimodal Clinical Documents */}
-          <div className="flex flex-col gap-5 lg:col-span-6">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
             <section className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)]">
               <ClinicalAttributesEditor
                 title={`Alergias y perfil clínico de ${activeSaved.label}`}
@@ -890,7 +890,7 @@ export function MyDayDashboard({
           </div>
 
           {/* Right: Structured Editable Memory Notes + Clean Audit History */}
-          <div className="flex flex-col gap-5 lg:col-span-6">
+          <div className="flex min-w-0 flex-col gap-5 lg:col-span-6">
             <section className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="kairos-display text-lg font-bold text-fg-primary">
@@ -1159,7 +1159,7 @@ export function MyDayDashboard({
           {inventory && (
             <section
               aria-labelledby="agent-refill-heading"
-              className="flex flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+              className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1301,7 +1301,7 @@ export function MyDayDashboard({
           {visitPacket && (
             <section
               aria-labelledby="agent-visit-heading"
-              className="flex flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
+              className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] lg:col-span-6"
             >
               <div className="flex flex-col gap-2">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent-primary">

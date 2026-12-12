@@ -97,21 +97,36 @@ export const InteractiveHeroBackdrop = memo(function InteractiveHeroBackdrop({
       onPointerLeave={handleReset}
       className="relative overflow-hidden"
     >
-      {/* Zone 1: Left Editorial Lane (strictly bounded 0%..26% on wide screens, soft inner fade) */}
+      {/* Zone 1: Left Editorial Lane (bounded xl+ lane, feathered softly on all 4 edges) */}
       <motion.div
         aria-hidden="true"
-        style={{ x: leftX, y: leftY }}
-        className="pointer-events-none absolute top-4 bottom-4 left-0 z-0 hidden w-[26vw] max-w-[360px] overflow-hidden rounded-r-[36px] border-y border-r border-border-subtle/45 select-none will-change-transform lg:block"
+        style={{
+          x: leftX,
+          y: leftY,
+          maskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, transparent 100%)",
+        }}
+        className={
+          variant === "story"
+            ? "pointer-events-none absolute top-10 bottom-10 left-0 z-0 hidden w-[22vw] max-w-[380px] overflow-hidden select-none will-change-transform xl:block"
+            : "pointer-events-none absolute top-6 bottom-6 left-0 z-0 hidden w-[22vw] max-w-[380px] overflow-hidden select-none will-change-transform xl:block"
+        }
       >
         <img
           src={leftImageSrc}
           alt=""
-          className="size-full object-cover object-left opacity-80"
+          className={
+            variant === "story"
+              ? "size-full object-cover object-center opacity-70"
+              : "size-full object-cover object-center opacity-80"
+          }
           style={{
             maskImage:
-              "linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.72) 64%, rgba(0,0,0,0) 100%)",
+              "linear-gradient(to right, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 56%, rgba(0,0,0,0) 100%)",
             WebkitMaskImage:
-              "linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.72) 64%, rgba(0,0,0,0) 100%)",
+              "linear-gradient(to right, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 56%, rgba(0,0,0,0) 100%)",
           }}
         />
       </motion.div>
@@ -156,21 +171,36 @@ export const InteractiveHeroBackdrop = memo(function InteractiveHeroBackdrop({
         </motion.svg>
       </div>
 
-      {/* Zone 3: Right Editorial Lane (strictly bounded 74%..100% on wide screens, symmetrical inner fade) */}
+      {/* Zone 3: Right Editorial Lane (bounded xl+ lane, symmetrical feathering on all 4 edges) */}
       <motion.div
         aria-hidden="true"
-        style={{ x: rightX, y: rightY }}
-        className="pointer-events-none absolute top-4 right-0 bottom-4 z-0 hidden w-[26vw] max-w-[360px] overflow-hidden rounded-l-[36px] border-y border-l border-border-subtle/45 select-none will-change-transform lg:block"
+        style={{
+          x: rightX,
+          y: rightY,
+          maskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, transparent 100%)",
+        }}
+        className={
+          variant === "story"
+            ? "pointer-events-none absolute top-10 right-0 bottom-10 z-0 hidden w-[22vw] max-w-[380px] overflow-hidden select-none will-change-transform xl:block"
+            : "pointer-events-none absolute top-6 right-0 bottom-6 z-0 hidden w-[22vw] max-w-[380px] overflow-hidden select-none will-change-transform xl:block"
+        }
       >
         <img
           src={rightImageSrc}
           alt=""
-          className="size-full object-cover object-right opacity-80"
+          className={
+            variant === "story"
+              ? "size-full object-cover object-center opacity-70"
+              : "size-full object-cover object-center opacity-80"
+          }
           style={{
             maskImage:
-              "linear-gradient(to left, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.72) 64%, rgba(0,0,0,0) 100%)",
+              "linear-gradient(to left, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 56%, rgba(0,0,0,0) 100%)",
             WebkitMaskImage:
-              "linear-gradient(to left, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.72) 64%, rgba(0,0,0,0) 100%)",
+              "linear-gradient(to left, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 56%, rgba(0,0,0,0) 100%)",
           }}
         />
       </motion.div>

@@ -24,7 +24,7 @@ export function HandoffPreview() {
 
   return (
     <figure
-      className={`${styles.sheet} kairos-reveal-d1 shadow-[var(--shadow-card)]`}
+      className={`${styles.sheet} kairos-reveal-d1 min-w-0 max-w-full shadow-[var(--shadow-card)]`}
       aria-labelledby="example-heading"
     >
       <div className={styles.binding} aria-hidden="true" />
@@ -40,7 +40,8 @@ export function HandoffPreview() {
         </span>
       </figcaption>
 
-      <table className={styles.grid}>
+      <div className="w-full overflow-x-auto">
+        <table className={styles.grid}>
         <caption className="sr-only">Marcas de una semana ficticia, por momento del día</caption>
         <thead>
           <tr>
@@ -87,6 +88,7 @@ export function HandoffPreview() {
           ))}
         </tbody>
       </table>
+      </div>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
         <p className={styles.tally} aria-live="polite" aria-atomic="true">
