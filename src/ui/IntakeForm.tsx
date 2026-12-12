@@ -472,6 +472,12 @@ export function IntakeForm({
             setFreeText(e.target.value);
             if (guidedOpen) setGuidedOpen(false);
           }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
           placeholder="Escribe o dicta las medicinas (o arrastra recetas, PDFs y fotos)...&#10;Ej: Para mi mamá: Omeprazol 20 mg en ayunas, Losartán 50 mg y Metformina 850 mg."
           className="w-full resize-none bg-transparent text-base leading-relaxed text-fg-primary placeholder:text-fg-muted focus:outline-none"
         />
