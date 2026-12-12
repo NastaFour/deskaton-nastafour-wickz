@@ -135,6 +135,7 @@ export function IntakeForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [guidedOpen, setGuidedOpen] = useState(false);
+  const [guidedError, setGuidedError] = useState<string | null>(null);
   const [missingDoseQuestions, setMissingDoseQuestions] = useState<PendingMedDoseQuestion[]>([]);
 
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -405,9 +406,13 @@ export function IntakeForm({
 
           if (missingDoses.length > 0 || !patientName.trim()) {
             setMissingDoseQuestions(missingDoses);
+            setGuidedError(null);
             setGuidedOpen(true);
             return;
           }
+        } else {
+          handleConfirmGuided();
+          return;
         }
       }
     }
@@ -416,6 +421,19 @@ export function IntakeForm({
   };
 
   const handleConfirmGuided = () => {
+    if (!patientName.trim()) {
+      setGuidedError("Escribe para quién es este horario (ej. Mamá, Papá o nombre real).");
+      return;
+    }
+    const unfilledDoses = missingDoseQuestions.filter((q) => !q.chosenDose.trim());
+    if (unfilledDoses.length > 0) {
+      setGuidedError(
+        `Indica la dosis de: ${unfilledDoses.map((q) => q.brandName).join(", ")}.`,
+      );
+      return;
+    }
+    setGuidedError(null);
+
     let enrichedText = freeText.trim();
     for (const q of missingDoseQuestions) {
       if (q.chosenDose.trim()) {
@@ -608,13 +626,14 @@ export function IntakeForm({
                       <button
                         key={dose}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setGuidedError(null);
                           setMissingDoseQuestions((prev) =>
                             prev.map((item) =>
                               item.id === q.id ? { ...item, chosenDose: active ? "" : dose } : item,
                             ),
-                          )
-                        }
+                          );
+                        }}
                         className={cn(
                           "min-h-8 cursor-pointer rounded-full border px-3 text-xs font-bold transition-colors",
                           active
@@ -629,13 +648,14 @@ export function IntakeForm({
                   <input
                     type="text"
                     value={q.chosenDose}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setGuidedError(null);
                       setMissingDoseQuestions((prev) =>
                         prev.map((item) =>
                           item.id === q.id ? { ...item, chosenDose: e.target.value } : item,
                         ),
-                      )
-                    }
+                      );
+                    }}
                     placeholder="Otra (ej. 20 mg)"
                     className="min-h-8 w-28 rounded-lg border border-border-strong bg-surface-canvas px-2 text-xs"
                   />
@@ -645,13 +665,19 @@ export function IntakeForm({
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-bold text-fg-secondary">
-                ¿Para quién es este horario?
+                <span>
+                  ¿Para quién es este horario? <span className="text-severity-high">*</span>
+                </span>
                 <input
                   type="text"
                   value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
+                  aria-invalid={Boolean(guidedError && !patientName.trim())}
+                  onChange={(e) => {
+                    setGuidedError(null);
+                    setPatientName(e.target.value);
+                  }}
                   placeholder="Ej: Mamá, Papá o nombre real"
-                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary aria-[invalid=true]:border-severity-high"
                 />
               </label>
 
@@ -699,7 +725,7 @@ export function IntakeForm({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card/85 px-3 py-2.5 text-xs">
               <span className="text-fg-secondary">
                 ¿Tienes historial médico o expediente en PDF/foto?{" "}
-                <span className="font-bold text-fg-primary">(Opcional — pulsa Enter o Saltar si no lo tienes)</span>
+                <span className="font-bold text-fg-primary">(Opcional — si no lo tienes, solo continúa)</span>
               </span>
               <button
                 type="button"
@@ -712,17 +738,16 @@ export function IntakeForm({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGuidedOpen(false);
-                  dispatchDraft();
-                }}
-                className="min-h-9 cursor-pointer rounded-xl px-3 text-xs font-bold text-fg-secondary hover:bg-surface-card"
+            {guidedError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-severity-high/35 bg-severity-high-soft px-3 py-2 text-xs font-bold text-severity-high"
               >
-                Saltar y completar después
-              </button>
+                {guidedError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={handleConfirmGuided}
