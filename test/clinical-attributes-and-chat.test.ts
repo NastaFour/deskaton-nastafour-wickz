@@ -23,7 +23,10 @@ import {
   getGeminiModel,
   resolveRequestGeminiModel,
 } from "@/server/gemini-client";
-import { computeMissingProfileItems } from "@/server/kairos-agent-knowledge";
+import {
+  KAIROS_STATIC_SYSTEM_KERNEL,
+  computeMissingProfileItems,
+} from "@/server/kairos-agent-knowledge";
 
 describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-calling chat agent", () => {
   let tempDir = "";
@@ -645,5 +648,26 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
     );
 
     expect(res.assistantMessage.text).toContain("\n1. **Desayuno:** 08:00\n2. **Cena:** 20:00\n\nPreguntar al médico:");
+  });
+
+  it("requires asking hourly medication frequency and inviting optional PDF clinical history", () => {
+    expect(KAIROS_STATIC_SYSTEM_KERNEL).toMatch(/cada cu[aá]ntas horas/i);
+    expect(KAIROS_STATIC_SYSTEM_KERNEL).toMatch(/PDF/i);
+
+    const plan = buildStarDemoCarePlan();
+    const withMissingFreq = {
+      ...plan,
+      patient: { ...plan.patient, clinicalHistory: "" },
+      medications: plan.medications.map((m, idx) =>
+        idx === 0 ? { ...m, frequencyHours: null, needsReview: true } : m,
+      ),
+    };
+    const missing = computeMissingProfileItems(withMissingFreq, {}, []);
+    const freqItem = missing.items.find((i) => i.field === "pending_frequencies");
+    const histItem = missing.items.find((i) => i.field === "clinical_history");
+
+    expect(freqItem?.questionEs).toMatch(/cada cu[aá]ntas horas/i);
+    expect(histItem?.questionEs).toMatch(/PDF/i);
+    expect(histItem?.questionEs).toMatch(/opcional/i);
   });
 });

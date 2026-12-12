@@ -357,7 +357,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
               disabled={busy}
               onClick={() =>
                 void sendTextDirect(
-                  `Completemos el perfil de ${savedPlan.label} paso a paso: hazme en una lista numerada todas las preguntas que falten (nombre real, contacto de emergencia, horarios exactos, dosis y alergias).`,
+                  `Completemos el perfil de ${savedPlan.label} paso a paso: hazme en una lista numerada todas las preguntas que falten (nombre real, contacto de emergencia, cada cuántas horas toma cada medicina, hora de primera toma, dosis, alergias y si tenemos historial/expediente en PDF opcional).`,
                 )
               }
               className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border border-accent-primary/40 bg-accent-soft px-2.5 py-1 text-[11px] font-bold text-accent-primary hover:bg-accent-primary hover:text-accent-foreground disabled:opacity-60"

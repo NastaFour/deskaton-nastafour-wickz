@@ -568,7 +568,20 @@ export function IntakeForm({
         )}
 
         {guidedOpen && (
-          <div className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left">
+          <div
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.target instanceof HTMLInputElement
+              ) {
+                e.preventDefault();
+                handleConfirmGuided();
+              }
+            }}
+            className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left"
+          >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold text-accent-primary">
                 Solo confirma esto para afinar el horario:
@@ -681,6 +694,22 @@ export function IntakeForm({
                   className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
                 />
               </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card/85 px-3 py-2.5 text-xs">
+              <span className="text-fg-secondary">
+                ¿Tienes historial médico o expediente en PDF/foto?{" "}
+                <span className="font-bold text-fg-primary">(Opcional — pulsa Enter o Saltar si no lo tienes)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => document.getElementById("kairos-intake-doc-picker")?.click()}
+                className="inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-accent-primary/40 bg-accent-soft px-3 text-[11px] font-bold text-accent-primary hover:bg-accent-primary hover:text-accent-foreground"
+              >
+                {documents.length > 0
+                  ? `${documents.length} archivo(s) adjunto(s) · Agregar otro`
+                  : "Adjuntar PDF o expediente"}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
