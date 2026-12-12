@@ -8,6 +8,7 @@ import { POST as extract } from "@/app/api/extract/route";
 import { POST as interactions } from "@/app/api/interactions/route";
 import { checkInteractionsFromSnapshotSync, DEMO_MEDICATIONS } from "@/core";
 import type { UploadedImage } from "@/public";
+import { clearAiCache } from "@/server/ai-cache";
 
 const generateContent = vi.fn(async (_model: string): Promise<{ text?: string }> => ({}));
 const sentInstruction = vi.fn<(text: string) => void>();
@@ -45,6 +46,7 @@ const readImages = (images: UploadedImage[], options: Record<string, unknown> = 
   extract(request("extract", { images, ...options }));
 
 beforeEach(() => {
+  clearAiCache();
   vi.stubEnv("GEMINI_API_KEY", "synthetic-test-only");
   vi.stubEnv("GEMINI_MODEL", undefined);
 });
@@ -134,7 +136,7 @@ describe("POST /api/extract", () => {
     expect(generateContent).toHaveBeenCalledTimes(1);
   });
 
-  it.each([["  ", "gemini-3.5-flash-lite"], ["  synthetic-model  ", "synthetic-model"]])(
+  it.each([["  ", "gemini-4-hydrogen"], ["  synthetic-model  ", "synthetic-model"]])(
     "uses the runtime model, live data and existing deduplication (%j)", async (setting, expected) => {
       vi.stubEnv("GEMINI_MODEL", setting);
       generateContent.mockResolvedValueOnce({ text: JSON.stringify({ medications: [syntheticMed, syntheticMed], warnings: [] }) });
