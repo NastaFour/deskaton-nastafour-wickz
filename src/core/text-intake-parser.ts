@@ -27,8 +27,8 @@ const KNOWN_MEDICATIONS: readonly KnownMedicationEntry[] = [
   { key: "celecoxib", displayEs: "Celecoxib", aliases: ["celecoxib", "celebrex"] },
   { key: "meloxicam", displayEs: "Meloxicam", aliases: ["meloxicam"] },
   { key: "ketorolac", displayEs: "Ketorolaco", aliases: ["ketorolaco", "ketorolac"] },
-  { key: "aspirin", displayEs: "Ácido acetilsalicílico", aliases: ["aspirina", "acido acetilsalicilico", "aspirin"] },
-  { key: "acetaminophen", displayEs: "Paracetamol", aliases: ["paracetamol", "acetaminofen", "tylenol", "tempra", "acetaminophen"] },
+  { key: "aspirin", displayEs: "Ácido acetilsalicílico", aliases: ["aspirina", "acido acetilsalicilico", "aspirin", "adiro"], defaultCondition: "con_alimentos" },
+  { key: "acetaminophen", displayEs: "Paracetamol", aliases: ["paracetamol", "acetaminofen", "tylenol", "tempra", "tafirol", "acetaminophen"] },
   { key: "metformin", displayEs: "Metformina", aliases: ["metformina", "glucophage", "metformin"], defaultCondition: "con_alimentos" },
   { key: "glyburide", displayEs: "Glibenclamida", aliases: ["glibenclamida", "gliburida", "glyburide"] },
   { key: "warfarin", displayEs: "Warfarina", aliases: ["warfarina", "coumadin", "warfarin"] },
@@ -57,7 +57,12 @@ const KNOWN_MEDICATIONS: readonly KnownMedicationEntry[] = [
   { key: "dexamethasone", displayEs: "Dexametasona", aliases: ["dexametasona", "dexamethasone"], defaultCondition: "con_alimentos" },
   { key: "ciprofloxacin", displayEs: "Ciprofloxacino", aliases: ["ciprofloxacino", "ciprofloxacina", "ciprofloxacin"] },
   { key: "levofloxacin", displayEs: "Levofloxacino", aliases: ["levofloxacino", "levofloxacina", "levofloxacin"] },
-  { key: "amoxicillin", displayEs: "Amoxicilina", aliases: ["amoxicilina", "amoxicillin"] },
+  { key: "amoxicillin", displayEs: "Amoxicilina", aliases: ["amoxicilina", "augmentine", "amoxicillin"] },
+  { key: "metamizole", displayEs: "Metamizol", aliases: ["metamizol", "nolotil", "dipirona", "metamizole"] },
+  { key: "dexketoprofen", displayEs: "Dexketoprofeno", aliases: ["dexketoprofeno", "enantyum", "dexketoprofen"] },
+  { key: "acenocoumarol", displayEs: "Acenocumarol", aliases: ["acenocumarol", "sintrom"] },
+  { key: "bisoprolol", displayEs: "Bisoprolol", aliases: ["bisoprolol", "concor"] },
+  { key: "lorazepam", displayEs: "Lorazepam", aliases: ["lorazepam", "orfidal"] },
   { key: "calcium carbonate", displayEs: "Calcio", aliases: ["carbonato de calcio", "calcio", "calcium carbonate", "calcium"] },
   { key: "ferrous sulfate", displayEs: "Hierro / Sulfato ferroso", aliases: ["sulfato ferroso", "hierro", "ferrous sulfate", "iron"] },
   { key: "magnesium", displayEs: "Magnesio", aliases: ["magnesio", "magnesium"] },
@@ -78,7 +83,7 @@ export const COMMON_DOSES_BY_INGREDIENT: Record<string, readonly string[]> = {
   amlodipine: ["5 mg", "10 mg"],
   enalapril: ["10 mg", "20 mg"],
   furosemide: ["20 mg", "40 mg"],
-  aspirin: ["100 mg", "500 mg"],
+  aspirin: ["100 mg", "300 mg", "500 mg"],
   amoxicillin: ["500 mg", "875 mg"],
   gabapentin: ["300 mg", "600 mg"],
   prednisone: ["5 mg", "20 mg", "50 mg"],
@@ -121,29 +126,56 @@ function extractAllergiesFromText(rawText: string): string[] {
   return found.slice(0, 10);
 }
 
+const RELATION_STOPWORDS = new Set([
+  "toma",
+  "tomara",
+  "tome",
+  "tomo",
+  "tomando",
+  "usa",
+  "necesita",
+  "debe",
+  "tiene",
+  "receto",
+  "para",
+  "con",
+  "sin",
+]);
+
 function extractPatientName(rawText: string): string | undefined {
   const explicitMatch = rawText.match(/(?:paciente|para)[ \t]*:[ \t]*([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:[ \t]+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,2})/);
   if (explicitMatch?.[1]) return explicitMatch[1].trim();
   const honorific = rawText.match(/\b(Doña|Don)[ \t]+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:[ \t]+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)?)/);
   if (honorific) return `${honorific[1]} ${honorific[2]}`.trim();
+
   const plain = stripDiacritics(rawText);
-  if (/\b(?:para|de)[ \t]+mi[ \t]+mama\b/i.test(plain) || /\bmama[ \t]+toma\b/i.test(plain)) {
-    return "Mamá";
+  const kinMatch = plain.match(/\bmi[ \t]+(mama|papa|abuela|abuelo)(?:[ \t]+([a-z]{2,24}))?\b/i);
+  if (kinMatch) {
+    const labelMap: Record<string, string> = {
+      mama: "Mamá",
+      papa: "Papá",
+      abuela: "Abuela",
+      abuelo: "Abuelo",
+    };
+    const baseLabel = labelMap[kinMatch[1]!.toLowerCase()] ?? "Familiar";
+    const maybeName = kinMatch[2]?.toLowerCase();
+    if (maybeName && !RELATION_STOPWORDS.has(maybeName)) {
+      const prettyName = maybeName.charAt(0).toUpperCase() + maybeName.slice(1);
+      return `${baseLabel} ${prettyName}`;
+    }
+    return baseLabel;
   }
-  if (/\b(?:para|de)[ \t]+mi[ \t]+papa\b/i.test(plain) || /\bpapa[ \t]+toma\b/i.test(plain)) {
-    return "Papá";
-  }
-  if (/\b(?:para|de)[ \t]+mi[ \t]+abuela\b/i.test(plain)) {
-    return "Abuela";
-  }
-  if (/\b(?:para|de)[ \t]+mi[ \t]+abuelo\b/i.test(plain)) {
+  if (/\b(?:mama|papa|abuela|abuelo)[ \t]+toma\b/i.test(plain)) {
+    if (/mama/i.test(plain)) return "Mamá";
+    if (/papa/i.test(plain)) return "Papá";
+    if (/abuela/i.test(plain)) return "Abuela";
     return "Abuelo";
   }
   return undefined;
 }
 
 function parseFrequency(clausePlain: string): { timesPerDay: number; frequencyHours: number | null } {
-  if (/\b(segun necesidad|si hay dolor|si tiene dolor|si presenta|prn|en caso de)\b/i.test(clausePlain)) {
+  if (/\b(solo cuando(?: se necesite)?|segun necesidad|si hay dolor|si tiene dolor|si presenta|prn|en caso de)\b/i.test(clausePlain)) {
     return { timesPerDay: 0, frequencyHours: null };
   }
   const everyMatch =
@@ -264,6 +296,108 @@ function findBestAliasInClause(clausePlain: string): { entry: KnownMedicationEnt
   return best ? { entry: best.entry, matchedAlias: best.matchedAlias } : null;
 }
 
+const GENERIC_NON_MED_WORDS = new Set([
+  "agua",
+  "comida",
+  "desayuno",
+  "cena",
+  "pastilla",
+  "pastillas",
+  "medicina",
+  "medicinas",
+  "medicamento",
+  "medicamentos",
+  "tableta",
+  "tabletas",
+  "capsula",
+  "capsulas",
+  "algo",
+  "nada",
+  "esto",
+  "eso",
+  "sus",
+  "mis",
+  "tus",
+  "unos",
+  "unas",
+  "este",
+  "esta",
+  "estos",
+  "estas",
+  "esos",
+  "esas",
+  "para",
+  "poco",
+  "mucho",
+  "todo",
+  "toda",
+  "bien",
+  "mejor",
+  "antes",
+  "despues",
+  "siempre",
+  "nunca",
+  "dosis",
+  "toma",
+  "tomas",
+  "tratamiento",
+]);
+
+function parseCustomMedicationClause(
+  clause: string,
+  clausePlain: string,
+  explicitPrefixOnly: boolean,
+): MedicationItem | null {
+  const customMatch =
+    clause.match(
+      /\bmedicamento\s*:\s*([A-Za-zÁÉÍÓÚÑáéíóúñ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9-]*(?:\s+(?!(?:cada|en|con|antes|por|durante|solo|una|dos|tres|cuatro|\d))\b[A-Za-zÁÉÍÓÚÑáéíóúñ0-9-]+){0,2})/i,
+    ) ??
+    (explicitPrefixOnly
+      ? null
+      : clausePlain.match(
+          /\b(?:tomara|toma|tomando|recetaron|prescribieron|usa)\s+(?:el\s+|la\s+|un\s+|una\s+|su\s+|sus\s+|mi\s+|mis\s+)?([a-z][a-z0-9-]{3,35})\b/i,
+        ));
+  const rawCandidate = customMatch?.[1]?.trim();
+  if (!rawCandidate) return null;
+  const lowerCand = stripDiacritics(rawCandidate).toLowerCase();
+  if (GENERIC_NON_MED_WORDS.has(lowerCand)) return null;
+
+  const prettyBrand = rawCandidate.charAt(0).toUpperCase() + rawCandidate.slice(1);
+  const doseMatch = clause.match(/\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|g|ml|ui|iu)\b/i);
+  const dosage = doseMatch
+    ? `${doseMatch[1]!.replace(",", ".")} ${doseMatch[2]!.toLowerCase().replace("µg", "mcg").replace("ug", "mcg")}`
+    : "por confirmar";
+  const explicitTimes = extractExplicitTimes(clausePlain);
+  const parsedFreq = parseFrequency(clausePlain);
+  const timesPerDay =
+    explicitTimes.length >= 2 && parsedFreq.timesPerDay === 1
+      ? explicitTimes.length
+      : parsedFreq.timesPerDay;
+  const frequencyHours =
+    explicitTimes.length >= 2 && parsedFreq.frequencyHours === 24
+      ? Math.max(4, Math.round(24 / explicitTimes.length))
+      : parsedFreq.frequencyHours;
+  const intakeCondition = parseIntakeCondition(clausePlain);
+  const durationDays = parseDurationDays(clausePlain);
+  const normalizedEn = normalizeIngredientName(lowerCand) || lowerCand;
+
+  return {
+    id: createDeterministicMedId(normalizedEn, dosage),
+    brandName: prettyBrand,
+    activeIngredientEs: prettyBrand,
+    activeIngredientEn: normalizedEn,
+    dosage,
+    frequencyHours,
+    timesPerDay,
+    intakeCondition,
+    ...(durationDays ? { durationDays } : {}),
+    ...(explicitTimes.length > 0 ? { preferredTimes: explicitTimes } : {}),
+    notes: `Medicamento personalizado ("${prettyBrand}"). Confirmar principio activo y dosis con la caja.`,
+    confidence: 0.6,
+    needsReview: true,
+  };
+}
+
 export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextResult {
   const trimmed = rawText.trim();
   if (!trimmed) {
@@ -287,7 +421,11 @@ export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextRes
   for (const clause of clauses) {
     const clausePlain = stripDiacritics(clause).toLowerCase();
     const hit = findBestAliasInClause(clausePlain);
-    if (!hit) continue;
+    if (!hit) {
+      const explicitCustom = parseCustomMedicationClause(clause, clausePlain, true);
+      if (explicitCustom) rawItems.push(explicitCustom);
+      continue;
+    }
 
     const doseMatch = clause.match(/\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|g|ml|ui|iu)\b/i);
     const dosage = doseMatch
@@ -328,6 +466,14 @@ export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextRes
       confidence,
       needsReview: missingDosage,
     });
+  }
+
+  if (rawItems.length === 0) {
+    for (const clause of clauses) {
+      const clausePlain = stripDiacritics(clause).toLowerCase();
+      const customItem = parseCustomMedicationClause(clause, clausePlain, false);
+      if (customItem) rawItems.push(customItem);
+    }
   }
 
   const { medications } = deduplicateMedications(rawItems);
