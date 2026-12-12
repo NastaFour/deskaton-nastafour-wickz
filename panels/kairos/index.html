@@ -2,13 +2,13 @@
 <!--
   Kairos Deska Community Panel visual shell (SDK v8, network: []).
   Implements the shared DOM contract (#kairos-empty, #kairos-active, countdown, checklist,
-  openFDA alerts, token paste, and status toast) for app.js and Dex MCP actions.js.
+  proactive reminder controls, openFDA alerts, token paste, and status toast).
 -->
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kairos — Seguimiento de Medicación</title>
+    <title>KairosBy — Seguimiento de Medicación</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -28,14 +28,14 @@
             </svg>
           </div>
           <div>
-            <h1 class="brand-title">Kairos</h1>
+            <h1 class="brand-title">KairosBy</h1>
             <p class="brand-subtitle">Seguimiento diario de medicación familiar</p>
           </div>
         </header>
 
         <div class="empty-card">
           <p class="empty-lead">
-            Importa un plan desde la web de Kairos pegando tu código <strong>KRS1:</strong> con
+            Importa un plan desde la web de KairosBy pegando tu código <strong>KRS1:</strong> con
             <kbd>Ctrl+V</kbd>, cargando <code>kairos-plan.json</code> o probando el caso de
             ejemplo.
           </p>
@@ -72,7 +72,7 @@
         </div>
 
         <p class="clinical-footnote">
-          Kairos organiza horarios e información pública openFDA como apoyo familiar. No sustituye
+          KairosBy organiza horarios e información pública openFDA como apoyo familiar. No sustituye
           valoración médica ni indica modificar dosis.
         </p>
       </section>
@@ -109,6 +109,16 @@
           <button id="btn-mark-taken" type="button" class="btn btn-primary btn-full">
             Marcar toma completada
           </button>
+
+          <div class="notify-bar">
+            <button id="btn-toggle-reminders" type="button" class="btn btn-secondary btn-compact" aria-pressed="true">
+              Avisos activos (10m)
+            </button>
+            <button id="btn-test-notify" type="button" class="btn btn-ghost btn-compact">
+              Probar aviso
+            </button>
+            <span id="veto-badge" class="veto-pill" hidden>0 ajustes</span>
+          </div>
         </section>
 
         <section class="section-card">
@@ -125,6 +135,7 @@
           <input id="paper-week" class="text-input paper-week" type="date" min="0001-01-01" step="7" aria-describedby="paper-help" />
           <p id="paper-help" class="empty-lead">Selecciona el lunes impreso antes de pedir a Dex que guarde el resumen de esa semana.</p>
           <p id="paper-summary" class="paper-summary" role="status" aria-live="polite"></p>
+          <p id="paper-diff" class="paper-diff" hidden></p>
         </section>
 
         <section class="section-card">
@@ -145,7 +156,7 @@
 
     <script src="/__deska/sdk.js"></script>
     <script src="./core.bundle.js"></script>
-    <script src="./app.js"></script>
     <script src="./actions.js"></script>
+    <script src="./app.js"></script>
   </body>
 </html>

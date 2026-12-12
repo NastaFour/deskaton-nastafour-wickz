@@ -492,3 +492,25 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+.paper-diff { margin: 4px 0 0; font-size: 11px; color: var(--deska-accent); font-weight: 600; }
+
+.notify-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--deska-border);
+}
+
+.veto-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--deska-accent) 45%, var(--deska-border));
+  background: color-mix(in oklch, var(--deska-accent) 12%, var(--deska-bg));
+  color: var(--deska-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
