@@ -60,4 +60,26 @@ describe("parseSpanishPrescriptionText", () => {
     });
     expect(schedule.map((s) => s.time)).toEqual(["09:00", "21:00"]);
   });
+
+  it("extracts non-standard hourly intervals (e.g. cada 10 horas) with and without anchor time", () => {
+    const parsed = parseSpanishPrescriptionText(
+      "Paracetamol 500 mg cada 10 horas; Amoxicilina 500 mg cada 10 horas empezando a las 07:30",
+    );
+    const para = parsed.medications.find((m) => m.activeIngredientEn === "acetaminophen");
+    const amox = parsed.medications.find((m) => m.activeIngredientEn === "amoxicillin");
+
+    expect(para?.frequencyHours).toBe(10);
+    expect(para?.timesPerDay).toBe(2);
+    expect(amox?.frequencyHours).toBe(10);
+    expect(amox?.timesPerDay).toBe(2);
+    expect(amox?.preferredTimes).toEqual(["07:30"]);
+
+    const { schedule } = buildSchedule(parsed.medications, {
+      breakfast: "08:00",
+      lunch: "14:00",
+      dinner: "20:00",
+      bedtime: "22:00",
+    });
+    expect(schedule.map((s) => s.time)).toEqual(["07:30", "08:00", "17:30", "18:00"]);
+  });
 });

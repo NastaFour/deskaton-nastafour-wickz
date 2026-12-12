@@ -26,10 +26,16 @@
    pnpm build:panel
    pnpm check:panel
    ```
-2. En **Deska** → **Panel Library** (`Ctrl/Cmd + Shift + E`) → **Community** → **Build a panel** → **Load a folder**, selecciona `panels/kairos` y confirma **0 errores** en *What to fix*.
-3. Pega el código `KRS1:...` copiado de la web (`Ctrl+V`). El panel activa cuenta regresiva y notificaciones proactivas `deska.notify` 10 min antes y a la hora exacta:
+2. En **Deska Desktop**:
+   - **En español:** **Marketplace (`Ctrl/Cmd + Shift + E`) → Tuyos → Mis paneles → Crear un panel → Cargar una carpeta**, selecciona `panels/kairos` y confirma **0 errores**. *(Nota para jurado Deskathon: funciona directo como carpeta local sin requerir aprobación previa en el Marketplace).*
+   - **En inglés:** **Panel Library → Community → Build a panel → Load a folder**, selecciona `panels/kairos`.
+3. Pega el código `KRS1:...` copiado de la web (`Ctrl+V`) o pulsa **"Cargar caso de ejemplo (Doña Elena)"**. El panel activa cuenta regresiva y notificaciones proactivas `deska.notify` 10 min antes y a la hora exacta:
    - Lectura (`read` con `output`): `get_next_dose`, `get_daily_schedule`, `check_drug_interactions`, `inspect_paper_photo` (`deska-image` → verificación ciega de `KP1` y semana + muestreo + imagen anotada `deska-file`).
    - Escritura (`write` `{ ok, revision }`, también invocables por **Dex**): `mark_dose_taken` y `record_weekly_paper_summary`.
+   - **Prompts de ejemplo para probar con Dex (+3 pts extra):**
+     - *«¿Cuál es mi próxima dosis en KairosBy?»* (`get_next_dose`)
+     - *«Revisa interacciones entre ibuprofeno y losartán en KairosBy»* (`check_drug_interactions`)
+     - *«Marca la toma actual como completada en KairosBy»* (`mark_dose_taken`)
 
 ---
 

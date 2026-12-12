@@ -79,6 +79,16 @@ function formatEntryInstruction(med: MedicationItem): string {
   return base;
 }
 
+function isCustomHourlyInterval(med: MedicationItem): boolean {
+  return (
+    med.timesPerDay >= 2 &&
+    med.frequencyHours !== null &&
+    med.frequencyHours >= 2 &&
+    med.frequencyHours <= 16 &&
+    ![6, 8, 12, 24].includes(med.frequencyHours)
+  );
+}
+
 function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): number[] {
   if (med.preferredTimes && med.preferredTimes.length > 0) {
     const explicit = med.preferredTimes
@@ -88,8 +98,8 @@ function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): numbe
       explicit.length === 1 &&
       med.timesPerDay > 1 &&
       med.frequencyHours !== null &&
-      med.frequencyHours >= 4 &&
-      med.frequencyHours <= 12
+      med.frequencyHours >= 2 &&
+      med.frequencyHours <= 16
     ) {
       // Expand an explicit anchor time ("cada 8 h empezando a las 07:00") across the day.
       const anchor = explicit[0]!;
@@ -111,6 +121,16 @@ function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): numbe
   const bedtime = rawBedtime >= dinner ? rawBedtime : dinner + 120;
 
   const times = Math.max(1, Math.min(6, med.timesPerDay));
+
+  if (isCustomHourlyInterval(med)) {
+    const anchor = med.intakeCondition === "ayunas" ? breakfast - 45 : breakfast;
+    const intervalMin = med.frequencyHours! * 60;
+    const expanded: number[] = [];
+    for (let i = 0; i < times; i += 1) {
+      expanded.push(toLogicalMinutes(anchor + i * intervalMin));
+    }
+    return Array.from(new Set(expanded)).sort((a, b) => a - b);
+  }
 
   if (med.intakeCondition === "ayunas") {
     if (times === 1) return [breakfast - 45];
@@ -189,7 +209,7 @@ export function buildSchedule(
     }
 
     const slotTimes = computeMedicationTimes(med, meals);
-    const hasExactTime = Boolean(med.preferredTimes && med.preferredTimes.length > 0);
+    const hasExactTime = Boolean((med.preferredTimes && med.preferredTimes.length > 0) || isCustomHourlyInterval(med));
     const entry: ScheduledMedicationEntry = {
       medicationId: med.id,
       name: med.brandName,
