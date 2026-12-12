@@ -29,13 +29,19 @@
 2. En **Deska Desktop**:
    - **En español:** **Marketplace (`Ctrl/Cmd + Shift + E`) → Tuyos → Mis paneles → Crear un panel → Cargar una carpeta**, selecciona `panels/kairos` y confirma **0 errores**. *(Nota para jurado Deskathon: funciona directo como carpeta local sin requerir aprobación previa en el Marketplace).*
    - **En inglés:** **Panel Library → Community → Build a panel → Load a folder**, selecciona `panels/kairos`.
-3. Pega el código `KRS1:...` copiado de la web (`Ctrl+V`) o pulsa **"Cargar caso de ejemplo (Doña Elena)"**. El panel activa cuenta regresiva y notificaciones proactivas `deska.notify` 10 min antes y a la hora exacta:
+3. Abre el panel en tu espacio de trabajo, verifica en **Ajustes → Paneles → KairosBy** que esté activado **"Tus agentes pueden usar el MCP de este panel"** (y opcionalmente *"Enviar notificaciones"*), y pega el código `KRS1:...` copiado de la web (`Ctrl+V`) o pulsa **"Cargar caso de ejemplo (Doña Elena)"** *(si ya hay un plan cargado, usa **Cambiar**)*:
    - Lectura (`read` con `output`): `get_next_dose`, `get_daily_schedule`, `check_drug_interactions`, `inspect_paper_photo` (`deska-image` → verificación ciega de `KP1` y semana + muestreo + imagen anotada `deska-file`).
-   - Escritura (`write` `{ ok, revision }`, también invocables por **Dex**): `mark_dose_taken` y `record_weekly_paper_summary`.
-   - **Prompts de ejemplo para probar con Dex (+3 pts extra):**
-     - *«¿Cuál es mi próxima dosis en KairosBy?»* (`get_next_dose`)
-     - *«Revisa interacciones entre ibuprofeno y losartán en KairosBy»* (`check_drug_interactions`)
-     - *«Marca la toma actual como completada en KairosBy»* (`mark_dose_taken`)
+   - Escritura (`write` `{ ok, revision }`): `mark_dose_taken` y `record_weekly_paper_summary`.
+   - **Cómo invocar las acciones en Deska (puente `deska_panels`):**
+     - **En una Tarea de agente (`+` en la barra inferior o `Bandeja`, NO en el chat de Dex) — disponibles las 6 acciones:**
+       - *«Usa el MCP de KairosBy (`deska_panels`) para decirme cuál es la próxima dosis (`get_next_dose`)»*
+       - *«Muéstrame el horario completo de hoy en KairosBy (`get_daily_schedule`)»*
+       - *«Revisa interacciones agregando Naproxeno al plan activo en KairosBy (`check_drug_interactions`)»*
+       - *(Adjuntando la foto)* *«Inspecciona esta foto de la hoja semanal en KairosBy (`inspect_paper_photo`)»*
+     - **Acciones de escritura (en Tareas y también invocables por Dex):**
+       - *«Marca la toma actual como completada en KairosBy (`mark_dose_taken`)»*
+       - *«Guarda el resumen verificado de la hoja semanal en KairosBy (`record_weekly_paper_summary`)»*
+     - Pulsa el botón **`MCP`** en la parte superior del panel KairosBy para ver en vivo el registro de llamadas ejecutadas.
 
 ---
 
