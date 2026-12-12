@@ -1,4 +1,4 @@
-/**
+﻿/**
  * PDF 2 — Tarjeta de Emergencia Plegable (US Letter Portrait).
  * Centered foldable wallet card measuring 171.2 mm x 54 mm (two 85.6 mm x 54 mm faces)
  * with dashed cut border, center fold line, Face A (allergies + emergency contact),
@@ -15,7 +15,8 @@ import {
   Text,
   View,
 } from "@react-pdf/renderer";
-import { CLINICAL_DISCLAIMER, type CarePlan } from "@/public";
+import type { CarePlan } from "@/public";
+import { displayDisclaimer, PRODUCT_NAME } from "@/brand";
 import { ensureKairosPdfFonts } from "./register-fonts";
 
 // ISO/IEC 7810 ID-1 credit-card dimensions folded: 171.2 mm x 54 mm (1 mm = 2.83465 pt)
@@ -25,10 +26,12 @@ const CARD_HEIGHT_PT = 153.1;
 
 function MiniEmblem() {
   return (
-    <Svg width={14} height={14} viewBox="0 0 36 36">
-      <Rect x="2" y="2" width="32" height="32" rx="8" stroke="#FFFFFF" strokeWidth={2.6} fill="none" />
-      <Circle cx="18" cy="18" r="10" stroke="#FFFFFF" strokeWidth={2.6} fill="none" />
-      <Path d="M18 12 V18 L22 20.5" stroke="#FFFFFF" strokeWidth={2.6} fill="none" />
+    <Svg width={14} height={14} viewBox="0 0 40 40">
+      <Rect x="2" y="2" width="36" height="36" rx="9" stroke="#FFFFFF" strokeWidth={2.2} fill="none" />
+      <Path d="M29.4 10.6A13.5 13.5 0 1 0 33 23.8" stroke="#FFFFFF" strokeWidth={2.6} strokeLinecap="round" fill="none" />
+      <Circle cx="31.8" cy="14" r="1.9" fill="#FFFFFF" />
+      <Path d="M15 11.5V28.5" stroke="#FFFFFF" strokeWidth={2.8} strokeLinecap="round" fill="none" />
+      <Path d="M26 12.2L15.6 20L27.2 28.2" stroke="#FFFFFF" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </Svg>
   );
 }
@@ -252,13 +255,13 @@ export function EmergencyCardPdf({ plan }: { plan: CarePlan }) {
 
   return (
     <Document
-      title={`Kairos — Tarjeta de Emergencia (${plan.patient.name})`}
-      author="Kairos"
+      title={`${PRODUCT_NAME} — Tarjeta de Emergencia (${plan.patient.name})`}
+      author={PRODUCT_NAME}
       subject="Tarjeta plegable de emergencia y medicación activa"
     >
       <Page size="LETTER" orientation="portrait" style={styles.page}>
         <View style={styles.guideHeader}>
-          <Text style={styles.guideTitle}>Kairos · Tarjeta de Emergencia para Billetera</Text>
+          <Text style={styles.guideTitle}>{PRODUCT_NAME} · Tarjeta de Emergencia para Billetera</Text>
           <Text style={styles.guideSubtitle}>
             Tamaño estándar plegable (171.2 × 54 mm — dos caras de 85.6 × 54 mm). Imprima al 100% de
             escala, recorte por el borde punteado exterior y doble por la línea central.
@@ -333,14 +336,14 @@ export function EmergencyCardPdf({ plan }: { plan: CarePlan }) {
               {plan.medications.length > 9
                 ? `+${plan.medications.length - 9} medicamento(s) adicional(es). `
                 : ""}
-              Lista informativa preparada por la familia con Kairos. No sustituye valoración médica.
+              Lista informativa preparada por la familia con {PRODUCT_NAME}. No sustituye valoración médica.
             </Text>
           </View>
         </View>
 
         <View style={styles.bottomNote}>
           <Text style={styles.bottomNoteText}>
-            Aviso importante: {plan.disclaimer || CLINICAL_DISCLAIMER}
+            Aviso importante: {displayDisclaimer(plan.disclaimer)}
           </Text>
         </View>
       </Page>

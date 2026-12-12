@@ -20,6 +20,7 @@ const CONSOLIDATION_WINDOW_MIN = 15;
 interface CandidateEvent {
   logicalMinutes: number;
   intakeCondition: IntakeCondition;
+  exactTime: boolean;
   entry: ScheduledMedicationEntry;
 }
 
@@ -27,6 +28,7 @@ interface DoseCluster {
   anchorLogicalMinutes: number;
   hasAyunas: boolean;
   hasConAlimentos: boolean;
+  hasExactTime: boolean;
   entries: ScheduledMedicationEntry[];
 }
 
@@ -78,6 +80,30 @@ function formatEntryInstruction(med: MedicationItem): string {
 }
 
 function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): number[] {
+  if (med.preferredTimes && med.preferredTimes.length > 0) {
+    const explicit = med.preferredTimes
+      .slice(0, 6)
+      .map((hhmm) => toLogicalMinutes(parseTimeToMinutes(hhmm)));
+    if (
+      explicit.length === 1 &&
+      med.timesPerDay > 1 &&
+      med.frequencyHours !== null &&
+      med.frequencyHours >= 4 &&
+      med.frequencyHours <= 12
+    ) {
+      // Expand an explicit anchor time ("cada 8 h empezando a las 07:00") across the day.
+      const anchor = explicit[0]!;
+      const intervalMin = med.frequencyHours * 60;
+      const count = Math.min(6, med.timesPerDay);
+      const expanded: number[] = [];
+      for (let i = 0; i < count; i += 1) {
+        expanded.push(toLogicalMinutes(anchor + i * intervalMin));
+      }
+      return Array.from(new Set(expanded)).sort((a, b) => a - b);
+    }
+    return explicit;
+  }
+
   const breakfast = toLogicalMinutes(parseTimeToMinutes(meals.breakfast));
   const lunch = toLogicalMinutes(parseTimeToMinutes(meals.lunch));
   const dinner = toLogicalMinutes(parseTimeToMinutes(meals.dinner));
@@ -113,9 +139,21 @@ function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): numbe
   if (times === 1) return [breakfast];
   if (times === 2) return [breakfast, clamp(breakfast + 720, dinner, bedtime)];
   if (times === 3) {
+    if (med.frequencyHours === 8) {
+      return [breakfast, clamp(breakfast + 480, breakfast + 300, dinner - 60), clamp(breakfast + 960, dinner, bedtime)];
+    }
     return [breakfast, Math.min(breakfast + 480, dinner - 60), Math.min(breakfast + 960, bedtime)];
   }
   if (times === 4) {
+    if (med.frequencyHours === 6) {
+      const span = Math.max(360, bedtime - breakfast);
+      return [
+        breakfast,
+        Math.round(breakfast + span / 3),
+        Math.round(breakfast + (span * 2) / 3),
+        bedtime,
+      ];
+    }
     return [breakfast, breakfast + 360, Math.min(breakfast + 720, dinner), bedtime];
   }
   const span = Math.max(240, bedtime - breakfast);
@@ -125,7 +163,10 @@ function computeMedicationTimes(med: MedicationItem, meals: MealSchedule): numbe
 }
 
 function canJoinCluster(cluster: DoseCluster, event: CandidateEvent): boolean {
-  if (Math.abs(event.logicalMinutes - cluster.anchorLogicalMinutes) > CONSOLIDATION_WINDOW_MIN) {
+  if (cluster.hasExactTime || event.exactTime) {
+    // User-given clock times stay exact and never drift +/-15 min into a nearby slot.
+    if (event.logicalMinutes !== cluster.anchorLogicalMinutes) return false;
+  } else if (Math.abs(event.logicalMinutes - cluster.anchorLogicalMinutes) > CONSOLIDATION_WINDOW_MIN) {
     return false;
   }
   // Strict clinical rule: never mix fasting ("ayunas") doses with food ("con_alimentos") doses.
@@ -148,6 +189,7 @@ export function buildSchedule(
     }
 
     const slotTimes = computeMedicationTimes(med, meals);
+    const hasExactTime = Boolean(med.preferredTimes && med.preferredTimes.length > 0);
     const entry: ScheduledMedicationEntry = {
       medicationId: med.id,
       name: med.brandName,
@@ -159,6 +201,7 @@ export function buildSchedule(
       events.push({
         logicalMinutes,
         intakeCondition: med.intakeCondition,
+        exactTime: hasExactTime,
         entry,
       });
     }
@@ -180,11 +223,13 @@ export function buildSchedule(
       }
       if (event.intakeCondition === "ayunas") target.hasAyunas = true;
       if (event.intakeCondition === "con_alimentos") target.hasConAlimentos = true;
+      if (event.exactTime) target.hasExactTime = true;
     } else {
       clusters.push({
         anchorLogicalMinutes: event.logicalMinutes,
         hasAyunas: event.intakeCondition === "ayunas",
         hasConAlimentos: event.intakeCondition === "con_alimentos",
+        hasExactTime: event.exactTime,
         entries: [event.entry],
       });
     }

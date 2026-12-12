@@ -49,12 +49,20 @@ export async function downloadEmergencyCardPdf(plan: CarePlan): Promise<void> {
   triggerBrowserDownload(blob, `kairos-tarjeta-emergencia-${slug}.pdf`);
 }
 
-export function downloadCarePlanIcs(plan: CarePlan): void {
+export function downloadCarePlanIcs(
+  plan: CarePlan,
+  options?: { leadMinutes?: number; includeExactAlarm?: boolean },
+): void {
   const timeZone =
     typeof Intl !== "undefined"
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : undefined;
-  const icsContent = generateCarePlanIcs(plan, { startDate: new Date(), timeZone });
+  const icsContent = generateCarePlanIcs(plan, {
+    startDate: new Date(),
+    timeZone,
+    leadMinutes: options?.leadMinutes,
+    includeExactAlarm: options?.includeExactAlarm,
+  });
   const blob = new Blob([icsContent], { type: "text/calendar;charset=utf-8" });
   const slug = slugifyFilePart(plan.patient.name);
   triggerBrowserDownload(blob, `kairos-calendario-${slug}.ics`);

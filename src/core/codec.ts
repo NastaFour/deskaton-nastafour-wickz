@@ -4,6 +4,7 @@
  * and decodes KRS1:, KRS0:, or raw JSON with strict CarePlanSchema validation.
  */
 import { CarePlanSchema, type CarePlan } from "@/public";
+import { PRODUCT_NAME } from "@/brand";
 
 const PREFIX_COMPRESSED = "KRS1:";
 const PREFIX_RAW = "KRS0:";
@@ -81,7 +82,7 @@ export async function encodePlanToken(plan: CarePlan): Promise<string> {
 export async function decodePlanToken(token: string): Promise<CarePlan> {
   const trimmed = token.trim();
   if (!trimmed) {
-    throw new Error("El token o JSON de Kairos está vacío.");
+    throw new Error(`El token o JSON de ${PRODUCT_NAME} está vacío.`);
   }
 
   let jsonText: string;
@@ -103,14 +104,14 @@ export async function decodePlanToken(token: string): Promise<CarePlan> {
   } else if (trimmed.startsWith("{")) {
     jsonText = trimmed;
   } else {
-    throw new Error("Formato no reconocido: pegue un código KRS1:, KRS0: o un archivo JSON de Kairos.");
+    throw new Error(`Formato no reconocido: pegue un código KRS1:, KRS0: o un archivo JSON de ${PRODUCT_NAME}.`);
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonText);
   } catch {
-    throw new Error("El contenido del plan Kairos no es un JSON válido.");
+    throw new Error(`El contenido del plan ${PRODUCT_NAME} no es un JSON válido.`);
   }
 
   return CarePlanSchema.parse(parsed);

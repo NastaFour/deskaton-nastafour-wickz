@@ -8,18 +8,47 @@ import type { DoseBlock, IntakeCondition } from "@/public";
 export function KairosEmblem({ className = "size-8" }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 36 36"
+      viewBox="0 0 40 40"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-hidden="true"
     >
-      <rect x="2" y="2" width="32" height="32" rx="9" fill="currentColor" fillOpacity="0.12" />
-      <circle cx="18" cy="18" r="11.5" stroke="currentColor" strokeWidth="2.2" />
-      <path d="M18 11.5V18L22.5 20.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="18" cy="18" r="2" fill="currentColor" />
-      <path d="M26 7.5L28.5 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <rect x="2" y="2" width="36" height="36" rx="11" fill="currentColor" fillOpacity="0.11" />
+      <path
+        d="M29.4 10.6A13.5 13.5 0 1 0 33 23.8"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <circle cx="31.8" cy="14" r="1.9" fill="currentColor" />
+      <path d="M15 11.5V28.5" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
+      <path
+        d="M26 12.2L15.6 20L27.2 28.2"
+        stroke="currentColor"
+        strokeWidth="2.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="15.3" cy="20" r="2.2" fill="currentColor" />
     </svg>
+  );
+}
+
+export function KairosWordmark({
+  iconClassName = "size-8 text-accent-primary",
+  textClassName = "kairos-display text-xl font-bold leading-none tracking-tight text-fg-primary",
+}: {
+  iconClassName?: string;
+  textClassName?: string;
+}) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <KairosEmblem className={iconClassName} />
+      <span className={textClassName}>
+        Kairos<span className="text-accent-primary">By</span>
+      </span>
+    </span>
   );
 }
 

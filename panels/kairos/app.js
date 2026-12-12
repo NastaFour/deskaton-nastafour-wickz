@@ -1,10 +1,11 @@
 /**
- * Deska Community Panel controller for Kairos (SDK v8, network: []).
- * Daily completions and weekly paper observations have independent plan-scoped storage keys.
- * Only the current selection may publish an asynchronous read or write into the panel.
+ * Deska Community Panel controller for KairosBy (SDK v8, network: []).
+ * Daily completions, weekly paper observations, and proactive dose notifications use
+ * independent plan-scoped storage keys and strictly respect Deska host capabilities.
  */
 (function initKairosPanel() {
   const PLAN_STORAGE_KEY = "kairos:carePlan";
+  const REMINDER_STORAGE_KEY = "kairos:reminders:v1";
   const memoryFallback = new Map();
   const pending = new Map();
   let planChange = 0;
@@ -16,6 +17,9 @@
     paper: null,
     takenDateKey: "",
     takenMap: {},
+    remindersEnabled: true,
+    notifiedDateKey: "",
+    notifiedKeys: {},
     toastTimer: null,
     tickTimer: null,
   };
@@ -25,6 +29,12 @@
       throw new Error("KairosCore bundle no cargado.");
     }
     return window.KairosCore;
+  }
+
+  function clampText(text, maxLen) {
+    const cleaned = String(text || "").replace(/\s+/g, " ").trim();
+    if (cleaned.length <= maxLen) return cleaned;
+    return maxLen <= 1 ? cleaned.slice(0, maxLen) : `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
   }
 
   function getLocalDateKey(date) {
@@ -104,7 +114,7 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
-  function parseTakenMap(saved) {
+  function parseRecordMap(saved) {
     if (typeof saved === "string") {
       try { saved = JSON.parse(saved); } catch { return {}; }
     }
@@ -116,7 +126,7 @@
     if (!plan) return { plan, takenDateKey, takenMap: {} };
     const key = `kairos:taken:v2:${planRef}:${takenDateKey}`;
     return withStorageKey(key, async () => {
-      let takenMap = parseTakenMap(await storageGet(key));
+      let takenMap = parseRecordMap(await storageGet(key));
       const alreadyTaken = doseId && Object.hasOwn(takenMap, doseId) && Boolean(takenMap[doseId]);
       if (doseId && !alreadyTaken) {
         takenMap = { ...takenMap, [doseId]: new Date().toISOString() };
@@ -127,34 +137,142 @@
     });
   }
 
+  async function sendHostNotify(title, body) {
+    if (!window.deska || typeof window.deska.notify !== "function") return false;
+    const safeTitle = clampText(title, 80);
+    const safeBody = clampText(body, 240);
+    try {
+      await window.deska.notify({ title: safeTitle, body: safeBody });
+      return true;
+    } catch {
+      try {
+        await window.deska.notify(clampText(`${safeTitle}: ${safeBody}`, 240));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function checkNotificationsNow(now) {
+    if (!state.plan || !state.remindersEnabled) return [];
+    const core = getCore();
+    if (typeof core.findDueNotificationTriggers !== "function") return [];
+
+    const currentDate = now || new Date();
+    const dateKey = getLocalDateKey(currentDate);
+    const { plan, planRef } = state;
+    const storageKey = `kairos:notified:v1:${planRef}:${dateKey}`;
+
+    return withStorageKey(storageKey, async () => {
+      if (state.plan !== plan) return [];
+      let notifiedMap =
+        state.notifiedDateKey === dateKey
+          ? { ...state.notifiedKeys }
+          : parseRecordMap(await storageGet(storageKey));
+
+      const triggers = core.findDueNotificationTriggers(
+        plan,
+        state.takenMap,
+        notifiedMap,
+        { enabled: state.remindersEnabled, leadMinutes: 10, notifyAtExactTime: true },
+        currentDate,
+      );
+
+      if (triggers.length === 0) {
+        if (state.plan === plan) {
+          state.notifiedDateKey = dateKey;
+          state.notifiedKeys = notifiedMap;
+        }
+        return [];
+      }
+
+      const fired = [];
+      for (const trigger of triggers) {
+        notifiedMap[trigger.key] = true;
+        await sendHostNotify(trigger.title, trigger.body);
+        fired.push(trigger);
+      }
+      await storageSet(storageKey, notifiedMap);
+      if (state.plan === plan) {
+        state.notifiedDateKey = dateKey;
+        state.notifiedKeys = notifiedMap;
+      }
+      return fired;
+    });
+  }
+
   function hasPaperStorage() {
     const storage = window.deska?.storage;
     return typeof storage?.get === "function" && typeof storage.set === "function";
   }
 
-  function showPaper(view, message) {
+  const DAY_SHORT = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"];
+
+  function showPaper(view, message, diffText) {
     if (state.paper !== view) return;
     if ($("paper-week")) $("paper-week").value = view.week;
     if ($("paper-summary")) $("paper-summary").textContent = message;
+    const diffEl = $("paper-diff");
+    if (diffEl) {
+      if (diffText) {
+        diffEl.textContent = diffText;
+        diffEl.hidden = false;
+      } else {
+        diffEl.textContent = "";
+        diffEl.hidden = true;
+      }
+    }
   }
 
   async function accessPaper(view, candidate) {
     const sheet = await view.sheet, writing = candidate !== undefined;
     const key = `kairos:paper:v1:${sheet.planRef}:${sheet.weekStart}`;
+    const metaKey = `kairos:paper-meta:v1:${sheet.planRef}:${sheet.weekStart}`;
     return withStorageKey(key, async () => {
       if (state.paper !== view) throw new Error("El plan o la semana seleccionados han cambiado.");
-      const value = writing ? candidate : await storageGet(key);
-      if (!writing && value == null) {
-        showPaper(view, "Sin registro de papel para esta semana.");
+      const rawExisting = await storageGet(key);
+      const rawMeta = await storageGet(metaKey);
+      const existingRecord = rawExisting ? getCore().verifyWeeklyPaperRecord(sheet, typeof rawExisting === "string" ? JSON.parse(rawExisting) : rawExisting) : null;
+      const prevMeta = rawMeta && typeof rawMeta === "object" ? rawMeta : { seq: existingRecord ? 1 : 0, diffLabel: "" };
+      if (!writing && !existingRecord) {
+        view.counts = null;
+        showPaper(view, "Sin registro de papel para esta semana.", "");
         return;
       }
-      const record = getCore().verifyWeeklyPaperRecord(sheet, !writing && typeof value === "string" ? JSON.parse(value) : value);
+      const record = writing ? getCore().verifyWeeklyPaperRecord(sheet, candidate) : existingRecord;
+      let nextSeq = prevMeta.seq || 1;
+      let diffLabel = prevMeta.diffLabel || "";
       if (writing) {
-        try { await storageSet(key, record, true); } catch { throw new Error("No se pudo guardar el resumen en Deska."); }
+        let unchanged = false;
+        if (existingRecord) {
+          const changed = [];
+          for (let r = 0; r < record.rows.length; r++) {
+            const a = existingRecord.rows[r]?.marks || "", b = record.rows[r]?.marks || "";
+            for (let d = 0; d < 7; d++) {
+              if (a[d] !== b[d]) changed.push(`${record.rows[r].id} ${DAY_SHORT[d]}`);
+            }
+          }
+          unchanged = changed.length === 0;
+          if (!unchanged) {
+            nextSeq = (prevMeta.seq || 1) + 1;
+            diffLabel = `Última actualización (${changed.length} ${changed.length === 1 ? "casilla" : "casillas"}): ${changed.slice(0, 4).join(", ")}`;
+          }
+        } else {
+          nextSeq = 1;
+          diffLabel = "";
+        }
+        if (!unchanged) {
+          try {
+            await storageSet(key, record, true);
+            await storageSet(metaKey, { seq: nextSeq, diffLabel, previous: existingRecord }, true);
+          } catch { throw new Error("No se pudo guardar el resumen en Deska."); }
+        }
       }
       const counts = getCore().countPaperMarks(record);
-      showPaper(view, `${counts.marked} de ${counts.total} casilleros marcados. En blanco: ${counts.blank}. Sin determinar: ${counts.unknown}. Las marcas no confirman una toma.`);
-      return { ok: true, planRef: sheet.planRef, weekStart: sheet.weekStart, ...counts };
+      view.counts = counts;
+      showPaper(view, `${counts.marked} de ${counts.total} casilleros marcados. En blanco: ${counts.blank}. Sin determinar: ${counts.unknown}. Las marcas no confirman una toma.`, diffLabel);
+      return { ok: true, revision: `p-${nextSeq}-${counts.marked}`, planRef: sheet.planRef, weekStart: sheet.weekStart, ...counts };
     });
   }
 
@@ -344,6 +462,24 @@
     }
   }
 
+  function renderReminderControls() {
+    const toggleBtn = $("btn-toggle-reminders");
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-pressed", state.remindersEnabled ? "true" : "false");
+      toggleBtn.textContent = state.remindersEnabled ? "Avisos activos (10m)" : "Avisos pausados";
+    }
+    const vetoBadge = $("veto-badge");
+    if (vetoBadge && state.plan) {
+      const vetoes = Array.isArray(state.plan.scheduleVetoes) ? state.plan.scheduleVetoes : [];
+      if (vetoes.length > 0) {
+        vetoBadge.hidden = false;
+        vetoBadge.textContent = `${vetoes.length} ${vetoes.length === 1 ? "ajuste" : "ajustes"}`;
+      } else {
+        vetoBadge.hidden = true;
+      }
+    }
+  }
+
   function renderFullView() {
     const emptySection = $("kairos-empty");
     const activeSection = $("kairos-active");
@@ -366,6 +502,7 @@
         list.length > 0 ? `Alergias: ${list.join(", ")}` : "Sin alergias registradas";
     }
 
+    renderReminderControls();
     renderCountdownOnly();
     renderScheduleList();
     renderAlertsList();
@@ -380,7 +517,15 @@
         else await storageDelete(PLAN_STORAGE_KEY);
       }
       appliedPlanChange = change;
-      Object.assign(state, { plan, planRef, takenMap: {}, takenDateKey: "", paper: null });
+      Object.assign(state, {
+        plan,
+        planRef,
+        takenMap: {},
+        takenDateKey: "",
+        notifiedDateKey: "",
+        notifiedKeys: {},
+        paper: null,
+      });
       const paperRead = selectPaperWeek();
       renderFullView();
       return [syncToday(), paperRead];
@@ -421,7 +566,7 @@
     const change = ++planChange;
     const core = getCore();
     const plan = await core.decodePlanToken(await rawText);
-    await activatePlan(plan, true, `Plan de ${plan.patient.name} cargado en Kairos.`, change);
+    await activatePlan(plan, true, `Plan de ${plan.patient.name} cargado en KairosBy.`, change);
     const tokenInput = $("input-paste-token");
     if (tokenInput && change === planChange) tokenInput.value = "";
   }
@@ -429,6 +574,37 @@
   function bindDomEvents() {
     const week = $("paper-week");
     if (week) week.addEventListener("change", () => selectPaperWeek(week.value));
+
+    const toggleRemindersBtn = $("btn-toggle-reminders");
+    if (toggleRemindersBtn) {
+      toggleRemindersBtn.addEventListener("click", async () => {
+        state.remindersEnabled = !state.remindersEnabled;
+        await storageSet(REMINDER_STORAGE_KEY, { enabled: state.remindersEnabled });
+        renderReminderControls();
+        showToast(state.remindersEnabled ? "Recordatorios activados." : "Recordatorios pausados.");
+      });
+    }
+
+    const testNotifyBtn = $("btn-test-notify");
+    if (testNotifyBtn) {
+      testNotifyBtn.addEventListener("click", async () => {
+        if (!state.plan) return;
+        const core = getCore();
+        const nextInfo = core.getNextDose(state.plan, state.takenMap, new Date());
+        const dose = nextInfo.nextDose || state.plan.schedule[0];
+        if (!dose) return;
+        const payload =
+          typeof core.formatDoseNotification === "function"
+            ? core.formatDoseNotification(state.plan, dose, "upcoming", 10, getLocalDateKey(), new Date())
+            : {
+                title: `KairosBy · Próxima toma (${dose.time})`,
+                body: dose.medications.map((m) => `${m.name} ${m.dosage}`).join(" · "),
+              };
+        const sent = await sendHostNotify(payload.title, payload.body);
+        showToast(sent ? "Aviso enviado al centro de Deska." : payload.title);
+      });
+    }
+
     const loadDemoBtn = $("btn-load-demo");
     if (loadDemoBtn) {
       loadDemoBtn.addEventListener("click", async () => {
@@ -448,7 +624,7 @@
         try {
           await importRawText(tokenInput.value);
         } catch (err) {
-          showToast(err instanceof Error ? err.message : "Código Kairos inválido.");
+          showToast(err instanceof Error ? err.message : "Código KairosBy inválido.");
         }
       });
     }
@@ -461,7 +637,7 @@
         try {
           await importRawText(file.text());
         } catch (err) {
-          showToast(err instanceof Error ? err.message : "Archivo JSON de Kairos inválido.");
+          showToast(err instanceof Error ? err.message : "Archivo JSON de KairosBy inválido.");
         } finally {
           fileInput.value = "";
         }
@@ -508,11 +684,20 @@
       if (!state.plan) await booted;
       let snapshot;
       do { snapshot = await syncToday(); } while (snapshot.plan !== state.plan || snapshot.takenDateKey !== getLocalDateKey());
-      return { plan: snapshot.plan, takenMap: { ...snapshot.takenMap }, takenDateKey: snapshot.takenDateKey };
+      return {
+        plan: snapshot.plan,
+        planRef: state.planRef,
+        paperWeek: state.paper?.week || null,
+        paperCounts: state.paper?.counts || null,
+        takenMap: { ...snapshot.takenMap },
+        takenDateKey: snapshot.takenDateKey,
+      };
     },
+    getSelectedPaperWeek: () => (state.paper && state.paper.week) || getCore().currentPaperWeek(),
     setPlan,
     markDoseTaken,
     recordWeeklyPaperSummary,
+    checkNotificationsNow,
     refresh: async () => { await Promise.all([syncToday(), readPaper(state.paper)]); renderFullView(); },
     showToast,
   };
@@ -529,6 +714,10 @@
     }
 
     try {
+      const savedPref = await storageGet(REMINDER_STORAGE_KEY);
+      if (savedPref && typeof savedPref === "object" && typeof savedPref.enabled === "boolean") {
+        state.remindersEnabled = savedPref.enabled;
+      }
       const saved = await storageGet(PLAN_STORAGE_KEY);
       if (saved && appliedPlanChange < 0) {
         const plan = typeof saved === "string" ? await getCore().decodePlanToken(saved) : getCore().CarePlanSchema.parse(saved);
@@ -539,6 +728,8 @@
     }
     renderFullView();
 
+    if (window.deska && window.deska.place === "connector") return;
+    let notifyTick = 0;
     state.tickTimer = setInterval(async () => {
       const todayKey = getLocalDateKey(new Date());
       if (state.plan && state.takenDateKey !== todayKey) {
@@ -546,6 +737,10 @@
         renderFullView();
       } else {
         renderCountdownOnly();
+      }
+      notifyTick = (notifyTick + 1) % 15;
+      if (notifyTick === 1) {
+        await checkNotificationsNow(new Date());
       }
     }, 1000);
   }

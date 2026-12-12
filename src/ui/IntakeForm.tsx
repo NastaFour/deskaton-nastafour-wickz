@@ -1,11 +1,13 @@
 /**
- * Single-flow caregiver intake form for Kairos.
- * Collects patient identity, allergies, emergency contact, meal times, and 1-6 medication photos
- * compressed client-side via <canvas>, plus a 1-click "Doña Elena" demo preloader.
+ * Single-Card Zero-Clutter Multimodal Intake for KairosBy.
+ * Supports free text, voice dictation, photos, PDFs, and clinical documents (zero videos),
+ * plus 100% modular clinical attributes/allergies without rigid preset buttons.
  */
 "use client";
 
 import {
+  useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -14,113 +16,236 @@ import {
   type RefObject,
 } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
-  Check,
-  ClipboardList,
-  Clock,
-  Phone,
-  Plus,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
-  Upload,
-  User,
   X,
 } from "lucide-react";
-import { DEMO_PATIENT, DEMO_PHOTO_FILES } from "@/core";
-import type { EmergencyContact, MealSchedule } from "@/public";
+import {
+  COMMON_DOSES_BY_INGREDIENT,
+  buildPaperRehearsalPlan,
+  parseSpanishPrescriptionText,
+  scanUntrustedText,
+  validateClinicalFileMetadata,
+} from "@/core";
+import { currentPaperWeek, isPaperWeek } from "@/core/paper-sheet";
+import {
+  syncAllergiesFromAttributes,
+  type ClinicalAttribute,
+  type DemoScenario,
+  type EmergencyContact,
+  type MealSchedule,
+  type UploadedClinicalFile,
+} from "@/public";
+import { ClinicalAttributesEditor } from "./ClinicalAttributesEditor";
+import {
+  ClinicalFilesPicker,
+  readClinicalFileToUpload,
+  type StagedClinicalDocument,
+} from "./ClinicalFilesPicker";
+import { VoiceDictationButton } from "./VoiceDictationButton";
+import { WeeklyPaperReader } from "./WeeklyPaperReader";
 import { cn } from "./cn";
-import { compressUploadedPhoto, loadDemoPhoto, type PreparedPhoto } from "./image-compress";
+import { compressUploadedPhoto, type PreparedPhoto } from "./image-compress";
+
+export type DemoScenarioId = DemoScenario;
 
 export interface IntakeDraft {
   patientName: string;
   allergies: string[];
+  clinicalAttributes?: ClinicalAttribute[];
   emergencyContact: EmergencyContact;
   mealSchedule: MealSchedule;
   photos: PreparedPhoto[];
+  documents?: StagedClinicalDocument[];
+  freeText: string;
+  clinicalHistory?: string;
   fictionalMaterialsConsent: boolean;
+  demoScenario?: DemoScenarioId;
 }
 
 interface IntakeFormProps {
   initialDraft: IntakeDraft;
+  initialRoleTab?: "emit" | "paper";
   isSubmitting: boolean;
   onSubmit: (draft: IntakeDraft) => void;
+  onDraftChange?: (draft: IntakeDraft) => void;
   headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
-const COMMON_ALLERGIES = ["Penicilina", "Sulfas", "Aspirina", "Látex", "Ibuprofeno"] as const;
 const MAX_PHOTOS = 6;
-const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const PHOTO_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+interface PendingMedDoseQuestion {
+  id: string;
+  brandName: string;
+  ingredientEn: string;
+  suggestions: readonly string[];
+  chosenDose: string;
+}
 
 export function IntakeForm({
   initialDraft,
   isSubmitting,
   onSubmit,
-  headingRef,
+  onDraftChange,
+  initialRoleTab = "emit",
 }: IntakeFormProps) {
+  const [roleTab, setRoleTab] = useState<"emit" | "paper">(initialRoleTab);
+  useEffect(() => {
+    setRoleTab(initialRoleTab);
+  }, [initialRoleTab]);
+
   const [patientName, setPatientName] = useState(initialDraft.patientName);
-  const [allergies, setAllergies] = useState<string[]>(initialDraft.allergies);
-  const [allergyInput, setAllergyInput] = useState("");
+  const [clinicalAttributes, setClinicalAttributes] = useState<ClinicalAttribute[]>(() => {
+    if (initialDraft.clinicalAttributes && initialDraft.clinicalAttributes.length > 0) {
+      return initialDraft.clinicalAttributes;
+    }
+    return initialDraft.allergies.map((label, idx) => ({
+      id: `attr-init-${idx}`,
+      label,
+      category: "allergy",
+      source: "user",
+      updatedAt: new Date().toISOString(),
+    }));
+  });
   const [emergencyContact, setEmergencyContact] = useState<EmergencyContact>(
-    initialDraft.emergencyContact
+    initialDraft.emergencyContact,
   );
   const [mealSchedule, setMealSchedule] = useState<MealSchedule>(initialDraft.mealSchedule);
   const [photos, setPhotos] = useState<PreparedPhoto[]>(initialDraft.photos);
-  const [fictionalMaterialsConsent, setFictionalMaterialsConsent] = useState(false);
-  const hasUploads = photos.some((photo) => !photo.isDemo);
-  const demoLoaded = photos.length > 0 && !hasUploads;
+  const [documents, setDocuments] = useState<StagedClinicalDocument[]>(initialDraft.documents ?? []);
+  const [freeText, setFreeText] = useState(initialDraft.freeText || "");
+  const [clinicalHistory, setClinicalHistory] = useState(initialDraft.clinicalHistory || "");
+  const [fictionalMaterialsConsent, setFictionalMaterialsConsent] = useState(
+    Boolean(initialDraft.fictionalMaterialsConsent),
+  );
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  const [guidedOpen, setGuidedOpen] = useState(false);
+  const [missingDoseQuestions, setMissingDoseQuestions] = useState<PendingMedDoseQuestion[]>([]);
+
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isPreparingPhotos, setIsPreparingPhotos] = useState(false);
+  const [weekStart, setWeekStart] = useState(() => currentPaperWeek());
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const didMountDraftSyncRef = useRef(false);
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  const hasUploads = photos.some((photo) => !photo.isDemo);
+  const hasAnyInput = photos.length > 0 || documents.length > 0 || freeText.trim().length > 0;
+  const rehearsalPlan = useMemo(() => buildPaperRehearsalPlan(), []);
 
-  const addAllergy = (raw: string) => {
-    const clean = raw.trim();
-    if (!clean) return;
-    setAllergies((prev) =>
-      prev.some((item) => item.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]
-    );
-    setAllergyInput("");
+  useEffect(() => {
+    if (!didMountDraftSyncRef.current) {
+      didMountDraftSyncRef.current = true;
+      return;
+    }
+    onDraftChangeRef.current?.({
+      patientName,
+      allergies: syncAllergiesFromAttributes(clinicalAttributes),
+      clinicalAttributes,
+      emergencyContact,
+      mealSchedule,
+      photos,
+      documents,
+      freeText,
+      ...(clinicalHistory.trim() ? { clinicalHistory } : {}),
+      fictionalMaterialsConsent,
+    });
+  }, [
+    patientName,
+    clinicalAttributes,
+    emergencyContact,
+    mealSchedule,
+    photos,
+    documents,
+    freeText,
+    clinicalHistory,
+    fictionalMaterialsConsent,
+  ]);
+
+  const upsertAttribute = (next: ClinicalAttribute) => {
+    setClinicalAttributes((prev) => {
+      const idx = prev.findIndex((a) => a.id === next.id);
+      return idx >= 0 ? prev.map((a, i) => (i === idx ? next : a)) : [...prev, next];
+    });
   };
 
-  const toggleQuickAllergy = (tag: string) => {
-    setAllergies((prev) =>
-      prev.some((item) => item.toLowerCase() === tag.toLowerCase())
-        ? prev.filter((item) => item.toLowerCase() !== tag.toLowerCase())
-        : [...prev, tag]
-    );
+  const deleteAttribute = (attributeId: string) => {
+    setClinicalAttributes((prev) => prev.filter((a) => a.id !== attributeId));
   };
 
   const handleFiles = async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
-    const remainingSlots = MAX_PHOTOS - photos.length;
-    if (remainingSlots <= 0) {
-      setPhotoError(`Ya cargaste el máximo de ${MAX_PHOTOS} fotos.`);
-      return;
-    }
-
-    const validFiles = incoming.filter((f) => ACCEPTED_TYPES.has(f.type)).slice(0, remainingSlots);
-    if (validFiles.length === 0) {
-      setPhotoError("Usa imágenes en formato JPG, PNG o WebP.");
-      return;
-    }
-
     setPhotoError(null);
-    setIsPreparingPhotos(true);
-    try {
-      const compressed = await Promise.all(validFiles.map((f) => compressUploadedPhoto(f)));
-      setPhotos((prev) => [...prev, ...compressed].slice(0, MAX_PHOTOS));
-      setFictionalMaterialsConsent(false);
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error ? err.message : "No se pudieron preparar las fotografías."
-      );
-    } finally {
-      setIsPreparingPhotos(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+    const photoBatch: File[] = [];
+    const docBatch: File[] = [];
+
+    for (const f of incoming) {
+      const policy = validateClinicalFileMetadata({
+        fileName: f.name,
+        mimeType: f.type,
+        sizeBytes: f.size,
+      });
+      if (!policy.allowed) {
+        setPhotoError(policy.reason ?? `Archivo no compatible: ${f.name}`);
+        return;
+      }
+      if (PHOTO_MIMES.has(policy.normalizedMime ?? "")) {
+        photoBatch.push(f);
+      } else {
+        docBatch.push(f);
+      }
     }
+
+    if (photoBatch.length > 0) {
+      const remainingSlots = MAX_PHOTOS - photos.length;
+      if (remainingSlots <= 0) {
+        setPhotoError(`Ya cargaste el máximo de ${MAX_PHOTOS} fotos.`);
+        return;
+      }
+      setIsPreparingPhotos(true);
+      try {
+        const compressed = await Promise.all(
+          photoBatch.slice(0, remainingSlots).map((f) => compressUploadedPhoto(f)),
+        );
+        setPhotos((prev) => [...prev, ...compressed].slice(0, MAX_PHOTOS));
+        setFictionalMaterialsConsent(false);
+      } catch (err) {
+        setPhotoError(
+          err instanceof Error ? err.message : "No se pudieron preparar las fotografías.",
+        );
+      } finally {
+        setIsPreparingPhotos(false);
+      }
+    }
+
+    if (docBatch.length > 0) {
+      try {
+        const stagedDocs: StagedClinicalDocument[] = [];
+        for (const f of docBatch) {
+          const res = await readClinicalFileToUpload(f);
+          stagedDocs.push(res.staged);
+        }
+        setDocuments((prev) => [...prev, ...stagedDocs].slice(0, 5));
+      } catch (err) {
+        setPhotoError(
+          err instanceof Error ? err.message : "No se pudieron adjuntar los documentos.",
+        );
+      }
+    }
+
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -129,420 +254,250 @@ export function IntakeForm({
     }
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    if (e.dataTransfer.files) {
+    if (e.dataTransfer.files?.length) {
       void handleFiles(e.dataTransfer.files);
     }
   };
 
-  const handleLoadDemo = async () => {
+  const launchScenario = (scenario: DemoScenarioId) => {
     setFormError(null);
     setPhotoError(null);
-    setIsPreparingPhotos(true);
-    try {
-      const demoPhotos = await Promise.all(DEMO_PHOTO_FILES.map((item) => loadDemoPhoto(item)));
-      setPatientName(DEMO_PATIENT.name);
-      setAllergies([...DEMO_PATIENT.allergies]);
-      setEmergencyContact({ ...DEMO_PATIENT.emergencyContact });
-      setMealSchedule({ ...DEMO_PATIENT.mealSchedule });
-      setPhotos(demoPhotos);
-      setFictionalMaterialsConsent(false);
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error ? err.message : "No se pudieron cargar las fotos de ejemplo."
-      );
-    } finally {
-      setIsPreparingPhotos(false);
-    }
+    onSubmit({
+      patientName:
+        scenario === "rehearsal_3row"
+          ? "MUESTRA FICTICIA"
+          : scenario === "don_roberto_nocturnal"
+            ? "Don Roberto Silva"
+            : "Doña Elena Martínez",
+      allergies:
+        scenario === "rehearsal_3row"
+          ? []
+          : scenario === "don_roberto_nocturnal"
+            ? ["Aspirina"]
+            : ["Penicilina"],
+      emergencyContact:
+        scenario === "rehearsal_3row"
+          ? { name: "Sin contacto real", relation: "Ejemplo", phone: "No llamar" }
+          : scenario === "don_roberto_nocturnal"
+            ? { name: "Laura Silva", relation: "Hija", phone: "+52 55 8390 2214" }
+            : { name: "Carlos Martínez", relation: "Hijo", phone: "+52 55 4123 8890" },
+      mealSchedule,
+      photos: [],
+      documents: [],
+      freeText: "",
+      fictionalMaterialsConsent: false,
+      demoScenario: scenario,
+    });
+  };
+
+  const dispatchDraft = (overrideText?: string) => {
+    const cleanName = patientName.trim() || "Mi familiar";
+    const textToSend = (overrideText ?? freeText).trim();
+    const safeHistory = clinicalHistory.trim();
+    const allergies = syncAllergiesFromAttributes(clinicalAttributes);
+    onSubmit({
+      patientName: cleanName,
+      allergies,
+      clinicalAttributes,
+      emergencyContact: {
+        name: emergencyContact.name.trim() || "Por confirmar",
+        relation: emergencyContact.relation.trim() || "Familiar",
+        phone: emergencyContact.phone.trim() || "Por confirmar",
+      },
+      mealSchedule,
+      photos,
+      documents,
+      freeText: textToSend,
+      ...(safeHistory ? { clinicalHistory: safeHistory } : {}),
+      fictionalMaterialsConsent,
+    });
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFormError(null);
 
-    if (!patientName.trim()) {
-      setFormError("Escribe el nombre del paciente para personalizar el horario y la tarjeta.");
-      return;
-    }
-    if (!emergencyContact.name.trim() || !emergencyContact.phone.trim()) {
-      setFormError("Completa el nombre y teléfono del contacto de emergencia.");
-      return;
-    }
-    if (photos.length === 0) {
-      setFormError("Sube al menos una fotografía de caja o receta, o carga el caso de ejemplo.");
+    if (!hasAnyInput) {
+      setFormError("Escribe las medicinas, adjunta un documento o prueba un ejemplo de abajo.");
       return;
     }
     if (hasUploads && !fictionalMaterialsConsent) {
-      setFormError("Confirma que las imágenes son ficticias y que autorizas su envío a Gemini.");
+      setFormError("Marca la casilla confirmando que las imágenes son de prueba para analizarlas.");
       return;
     }
 
-    onSubmit({
-      patientName: patientName.trim(),
-      allergies,
-      emergencyContact: {
-        name: emergencyContact.name.trim(),
-        relation: emergencyContact.relation.trim() || "Familiar",
-        phone: emergencyContact.phone.trim(),
-      },
-      mealSchedule,
-      photos,
-      fictionalMaterialsConsent,
-    });
+    if (clinicalHistory.trim().length > 0) {
+      const histVerdict = scanUntrustedText(clinicalHistory);
+      if (histVerdict.status === "QUARANTINED") {
+        setFormError(
+          histVerdict.userMessageEs ??
+            "Prompt-Shield bloqueó instrucciones sospechosas en el historial clínico.",
+        );
+        return;
+      }
+    }
+
+    if (freeText.trim().length > 0) {
+      const verdict = scanUntrustedText(freeText);
+      if (verdict.status === "QUARANTINED") {
+        setFormError(
+          verdict.userMessageEs ??
+            "Prompt-Shield bloqueó instrucciones sospechosas en el texto ingresado.",
+        );
+        return;
+      }
+
+      if (!guidedOpen && photos.length === 0 && documents.length === 0) {
+        const parsed = parseSpanishPrescriptionText(verdict.sanitizedText);
+        if (!patientName.trim() && parsed.inferredPatientName) {
+          setPatientName(parsed.inferredPatientName);
+        }
+        for (const extAllergy of parsed.extractedAllergies) {
+          if (!clinicalAttributes.some((a) => a.label.toLowerCase() === extAllergy.toLowerCase())) {
+            upsertAttribute({
+              id: `attr-parsed-${extAllergy.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+              label: extAllergy,
+              category: "allergy",
+              source: "agent",
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+
+        const missingDoses = parsed.medications
+          .filter((med) => med.dosage === "por confirmar")
+          .map((med) => ({
+            id: med.id,
+            brandName: med.brandName,
+            ingredientEn: med.activeIngredientEn,
+            suggestions: COMMON_DOSES_BY_INGREDIENT[med.activeIngredientEn] ?? ["20 mg", "50 mg"],
+            chosenDose: "",
+          }));
+
+        if (missingDoses.length > 0 || !patientName.trim()) {
+          setMissingDoseQuestions(missingDoses);
+          setGuidedOpen(true);
+          return;
+        }
+      }
+    }
+
+    dispatchDraft();
   };
 
-  return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-8">
-      <section className="rounded-2xl border border-accent-primary/25 bg-accent-soft/75 p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-1">
-            <p className="text-base font-bold text-fg-primary">
-              ¿Quieres ver Kairos funcionando en segundos?
-            </p>
-            <p className="text-sm text-fg-secondary">
-              El caso ficticio de Doña Elena incluye cuatro fotografías de muestra. Su lectura
-              está guardada y no requiere enviar las imágenes a Gemini.
-            </p>
-          </div>
+  const handleConfirmGuided = () => {
+    let enrichedText = freeText.trim();
+    for (const q of missingDoseQuestions) {
+      if (q.chosenDose.trim()) {
+        const re = new RegExp(`\\b(${q.brandName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\b`, "i");
+        if (re.test(enrichedText)) {
+          enrichedText = enrichedText.replace(re, `$1 ${q.chosenDose.trim()}`);
+        } else {
+          enrichedText = `${enrichedText}, ${q.brandName} ${q.chosenDose.trim()}`;
+        }
+      }
+    }
+    setFreeText(enrichedText);
+    setGuidedOpen(false);
+    dispatchDraft(enrichedText);
+  };
+
+  if (roleTab === "paper") {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 rounded-3xl border border-border-subtle bg-surface-card p-6 shadow-[var(--shadow-elevated)] sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => void handleLoadDemo()}
-            disabled={isPreparingPhotos || isSubmitting}
-            className={cn(
-              "inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-colors",
-              demoLoaded
-                ? "border border-status-verified bg-status-verified-soft text-status-verified"
-                : "bg-accent-primary text-accent-foreground hover:bg-accent-hover",
-              "disabled:cursor-not-allowed disabled:opacity-60"
-            )}
+            onClick={() => setRoleTab("emit")}
+            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 text-sm font-bold text-accent-primary hover:text-accent-hover"
           >
-            {demoLoaded ? (
-              <Check className="size-4" aria-hidden="true" />
-            ) : (
-              <ClipboardList className="size-4" aria-hidden="true" />
-            )}
-            {demoLoaded ? "Caso de ejemplo cargado" : "Cargar caso de ejemplo (Doña Elena)"}
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Volver a crear un horario
           </button>
-        </div>
-      </section>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <section className="flex flex-col gap-6 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7 lg:col-span-7">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-surface-elevated text-accent-primary">
-              <User className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2
-                ref={headingRef}
-                tabIndex={-1}
-                className="text-balance text-lg font-bold text-fg-primary"
-              >
-                Datos del paciente
-              </h2>
-              <p className="text-sm text-fg-secondary">
-                Usa solo datos ficticios. No introduzcas nombres ni teléfonos de personas reales.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <label htmlFor="patient-name" className="text-sm font-bold text-fg-primary">
-              Nombre completo
-            </label>
+          <label className="flex items-center gap-2 text-xs font-bold text-fg-secondary">
+            Semana del lunes
             <input
-              id="patient-name"
-              type="text"
-              autoComplete="name"
-              value={patientName}
-              onChange={(e) => setPatientName(e.target.value)}
-              placeholder="Ej. Doña Elena Martínez"
-              required
-              className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-4 text-base text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
+              type="date"
+              value={weekStart}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                if (isPaperWeek(val)) {
+                  setWeekStart(val);
+                } else {
+                  const parsed = new Date(`${val}T12:00:00`);
+                  if (!Number.isNaN(parsed.getTime())) {
+                    setWeekStart(currentPaperWeek(parsed));
+                  }
+                }
+              }}
+              aria-invalid={!isPaperWeek(weekStart)}
+              className="min-h-10 rounded-lg border border-border-strong bg-surface-canvas px-3 text-sm font-bold text-fg-primary"
             />
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            <label htmlFor="allergy-input" className="text-sm font-bold text-fg-primary">
-              Alergias conocidas
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {COMMON_ALLERGIES.map((tag) => {
-                const selected = allergies.some((a) => a.toLowerCase() === tag.toLowerCase());
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleQuickAllergy(tag)}
-                    aria-pressed={selected}
-                    className={cn(
-                      "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold transition-colors",
-                      selected
-                        ? "border-severity-high bg-severity-high-soft text-severity-high"
-                        : "border-border-subtle bg-surface-canvas text-fg-secondary hover:border-border-strong hover:text-fg-primary"
-                    )}
-                  >
-                    {selected ? (
-                      <Check className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <Plus className="size-3.5" aria-hidden="true" />
-                    )}
-                    {tag}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex gap-2">
-              <input
-                id="allergy-input"
-                type="text"
-                value={allergyInput}
-                onChange={(e) => setAllergyInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    addAllergy(allergyInput);
-                  }
-                }}
-                placeholder="Otra alergia (ej. Yodo, Dipirona)"
-                className="min-h-11 flex-1 rounded-xl border border-border-strong bg-surface-canvas px-4 text-sm text-fg-primary placeholder:text-fg-muted focus:border-accent-primary"
-              />
-              <button
-                type="button"
-                onClick={() => addAllergy(allergyInput)}
-                className="min-h-11 cursor-pointer rounded-xl border border-border-strong bg-surface-elevated px-4 text-sm font-bold text-fg-primary transition-colors hover:bg-border-subtle"
-              >
-                Agregar
-              </button>
-            </div>
-
-            {allergies.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {allergies.map((item) => (
-                  <span
-                    key={item}
-                    className="inline-flex items-center gap-1 rounded-lg border border-severity-high/35 bg-severity-high-soft py-0.5 pr-1 pl-3 text-sm font-bold text-severity-high"
-                  >
-                    {item}
-                    <button
-                      type="button"
-                      onClick={() => setAllergies((prev) => prev.filter((a) => a !== item))}
-                      aria-label={`Quitar alergia ${item}`}
-                      className="inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-md hover:bg-severity-high/15"
-                    >
-                      <X className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-border-subtle pt-5">
-            <div className="mb-3 flex items-center gap-2 text-sm font-bold text-fg-primary">
-              <Phone className="size-4 text-accent-primary" aria-hidden="true" />
-              Contacto de emergencia
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="em-name" className="text-xs font-bold text-fg-secondary">
-                  Nombre
-                </label>
-                <input
-                  id="em-name"
-                  type="text"
-                  autoComplete="name"
-                  value={emergencyContact.name}
-                  onChange={(e) =>
-                    setEmergencyContact((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                  placeholder="Carlos Martínez"
-                  required
-                  className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="em-relation" className="text-xs font-bold text-fg-secondary">
-                  Parentesco
-                </label>
-                <input
-                  id="em-relation"
-                  type="text"
-                  value={emergencyContact.relation}
-                  onChange={(e) =>
-                    setEmergencyContact((prev) => ({ ...prev, relation: e.target.value }))
-                  }
-                  placeholder="Hijo, hija, cuidador"
-                  required
-                  className="min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="em-phone" className="text-xs font-bold text-fg-secondary">
-                  Teléfono
-                </label>
-                <input
-                  id="em-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  value={emergencyContact.phone}
-                  onChange={(e) =>
-                    setEmergencyContact((prev) => ({ ...prev, phone: e.target.value }))
-                  }
-                  placeholder="+52 55 4123 8890"
-                  required
-                  className="kairos-tabular min-h-11 rounded-xl border border-border-strong bg-surface-canvas px-3.5 text-sm text-fg-primary placeholder:text-fg-muted"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="flex flex-col justify-between gap-6 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7 lg:col-span-5">
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-2.5">
-              <span className="flex size-9 items-center justify-center rounded-xl bg-surface-elevated text-accent-primary">
-                <Clock className="size-5" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-balance text-lg font-bold text-fg-primary">
-                  Horarios cotidianos
-                </h2>
-                <p className="text-sm text-fg-secondary">
-                  Ajustamos cada toma a sus comidas y descanso real.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              {(
-                [
-                  { key: "breakfast", label: "Desayuno", hint: "Ayunas 45 min antes" },
-                  { key: "lunch", label: "Comida", hint: "Bloque de mediodía" },
-                  { key: "dinner", label: "Cena", hint: "Tomas vespertinas" },
-                  { key: "bedtime", label: "Hora de dormir", hint: "Antes de descansar" },
-                ] as const
-              ).map((field) => (
-                <div
-                  key={field.key}
-                  className="flex flex-col gap-1.5 rounded-xl bg-surface-elevated/70 p-3.5"
-                >
-                  <label
-                    htmlFor={`meal-${field.key}`}
-                    className="text-sm font-bold text-fg-primary"
-                  >
-                    {field.label}
-                  </label>
-                  <input
-                    id={`meal-${field.key}`}
-                    type="time"
-                    value={mealSchedule[field.key]}
-                    onChange={(e) =>
-                      setMealSchedule((prev) => ({ ...prev, [field.key]: e.target.value }))
-                    }
-                    required
-                    className="kairos-tabular min-h-11 rounded-lg border border-border-strong bg-surface-card px-3 text-base font-bold text-fg-primary"
-                  />
-                  <span className="text-xs text-fg-secondary">{field.hint}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <p className="rounded-xl bg-surface-elevated/60 p-4 text-xs leading-relaxed text-fg-secondary">
-            Esta demostración no sirve para tomar decisiones médicas. No subas recetas, etiquetas
-            ni otros documentos de pacientes reales.
-          </p>
-        </section>
-      </div>
-
-      <section className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-7">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-surface-elevated text-accent-primary">
-              <Camera className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-balance text-lg font-bold text-fg-primary">
-                Fotografías de cajas o recetas
-              </h2>
-              <p className="text-sm text-fg-secondary">
-                Sube de 1 a 6 imágenes claras. Detectamos duplicados si subes caja y receta del
-                mismo medicamento.
-              </p>
-            </div>
-          </div>
-          <span aria-live="polite" className="kairos-tabular text-sm font-bold text-fg-secondary">
-            {photos.length} de {MAX_PHOTOS} fotos
-          </span>
-        </div>
-
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={cn(
-            "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-7 text-center transition-colors",
-            isDragging
-              ? "border-accent-primary bg-accent-soft/60"
-              : "border-border-strong/60 bg-surface-canvas/80 hover:border-accent-primary/70"
-          )}
-        >
-          <Upload className="size-7 text-accent-primary" aria-hidden="true" />
-          <div className="flex flex-col gap-1">
-            <p className="text-base font-bold text-fg-primary">
-              Arrastra tus fotografías aquí o selecciónalas desde tu dispositivo
-            </p>
-            <p className="text-sm text-fg-secondary">
-              Formatos JPG, PNG o WebP. Se optimizan automáticamente antes de analizarse.
-            </p>
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            onChange={handleFileChange}
-            className="peer sr-only"
-            id="kairos-photo-picker"
-          />
-          <label
-            htmlFor="kairos-photo-picker"
-            className="mt-1 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border-strong bg-surface-card px-5 text-sm font-bold text-fg-primary transition-colors hover:bg-surface-elevated peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-primary"
-          >
-            <Camera className="size-4" aria-hidden="true" />
-            {isPreparingPhotos ? "Preparando fotos..." : "Elegir fotografías"}
           </label>
         </div>
+
+        <WeeklyPaperReader plan={rehearsalPlan} weekStart={weekStart} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      <form
+        onSubmit={handleSubmit}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={cn(
+          "flex flex-col gap-4 rounded-3xl border bg-surface-card p-5 shadow-[var(--shadow-elevated)] transition-colors sm:p-6",
+          isDragging ? "border-accent-primary bg-accent-soft/40" : "border-border-subtle",
+        )}
+      >
+        <label htmlFor="kairos-free-text" className="sr-only">
+          Escribe o dicta las medicinas aquí
+        </label>
+        <textarea
+          id="kairos-free-text"
+          rows={3}
+          value={freeText}
+          onChange={(e) => {
+            setFreeText(e.target.value);
+            if (guidedOpen) setGuidedOpen(false);
+          }}
+          placeholder="Escribe o dicta las medicinas (o arrastra recetas, PDFs y fotos)...&#10;Ej: Para mi mamá: Omeprazol 20 mg en ayunas, Losartán 50 mg y Metformina 850 mg."
+          className="w-full resize-none bg-transparent text-base leading-relaxed text-fg-primary placeholder:text-fg-muted focus:outline-none"
+        />
 
         {photoError && (
           <p
             role="alert"
-            className="rounded-xl border border-severity-high/35 bg-severity-high-soft px-4 py-3 text-sm font-bold text-severity-high"
+            className="rounded-xl border border-severity-high/35 bg-severity-high-soft px-4 py-2.5 text-xs font-bold text-severity-high"
           >
             {photoError}
           </p>
         )}
 
         {photos.length > 0 && (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
             {photos.map((photo, idx) => (
               <div
                 key={photo.id}
-                className="group relative flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-canvas"
+                className="relative overflow-hidden rounded-xl border border-border-subtle bg-surface-canvas"
               >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-elevated">
+                <div className="relative aspect-[4/3] w-full bg-surface-elevated">
                   <img
                     src={photo.previewUrl}
                     alt={`Fotografía ${idx + 1}: ${photo.label}`}
-                    width={320}
-                    height={240}
+                    width={240}
+                    height={180}
                     className="size-full object-cover"
                   />
                   <button
@@ -552,55 +507,367 @@ export function IntakeForm({
                       setFictionalMaterialsConsent(false);
                     }}
                     aria-label={`Quitar foto ${photo.label}`}
-                    className="absolute top-2 right-2 flex size-10 cursor-pointer items-center justify-center rounded-full bg-fg-primary/85 text-surface-card transition-opacity hover:bg-severity-high"
+                    className="absolute top-1.5 right-1.5 flex size-8 cursor-pointer items-center justify-center rounded-full bg-fg-primary/85 text-surface-card hover:bg-severity-high"
                   >
-                    <Trash2 className="size-4" aria-hidden="true" />
+                    <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
                 </div>
-                <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                  <span className="truncate font-bold text-fg-primary">{photo.label}</span>
-                  <span className="kairos-tabular shrink-0 text-fg-muted">{photo.sizeKb} KB</span>
-                </div>
+                <p className="truncate px-2 py-1 text-[11px] font-bold text-fg-secondary">
+                  {photo.label}
+                </p>
               </div>
             ))}
           </div>
         )}
+
         {hasUploads && (
-          <label className="flex items-start gap-3 rounded-xl bg-surface-elevated p-4 text-sm text-fg-primary">
+          <label className="flex items-start gap-2.5 rounded-xl bg-surface-elevated px-4 py-3 text-xs text-fg-primary">
             <input
               type="checkbox"
               required
               checked={fictionalMaterialsConsent}
               onChange={(e) => setFictionalMaterialsConsent(e.target.checked)}
-              className="mt-0.5 size-5 shrink-0"
+              className="mt-0.5 size-4 shrink-0"
             />
-            Confirmo que estas imágenes son ficticias, no contienen datos de personas reales y
-            autorizo su envío a Gemini para esta lectura.
+            Confirmo que estas imágenes son de prueba sin datos personales reales y autorizo su lectura.
           </label>
         )}
-      </section>
 
-      {formError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-severity-high/40 bg-severity-high-soft px-5 py-4 text-sm font-bold text-severity-high"
-        >
-          {formError}
+        {guidedOpen && (
+          <div className="kairos-reveal flex flex-col gap-3 rounded-2xl border border-accent-primary/35 bg-accent-soft/35 p-4 text-left">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-accent-primary">
+                Solo confirma esto para afinar el horario:
+              </p>
+              <button
+                type="button"
+                onClick={() => setGuidedOpen(false)}
+                aria-label="Cerrar"
+                className="cursor-pointer text-fg-secondary hover:text-fg-primary"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {missingDoseQuestions.map((q) => (
+              <div key={q.id} className="flex flex-col gap-1.5 rounded-xl bg-surface-card p-3">
+                <span className="text-xs font-bold text-fg-primary">
+                  ¿Dosis de <strong>{q.brandName}</strong>?
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {q.suggestions.map((dose) => {
+                    const active = q.chosenDose === dose;
+                    return (
+                      <button
+                        key={dose}
+                        type="button"
+                        onClick={() =>
+                          setMissingDoseQuestions((prev) =>
+                            prev.map((item) =>
+                              item.id === q.id ? { ...item, chosenDose: active ? "" : dose } : item,
+                            ),
+                          )
+                        }
+                        className={cn(
+                          "min-h-8 cursor-pointer rounded-full border px-3 text-xs font-bold transition-colors",
+                          active
+                            ? "border-accent-primary bg-accent-primary text-accent-foreground"
+                            : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-accent-primary",
+                        )}
+                      >
+                        {dose}
+                      </button>
+                    );
+                  })}
+                  <input
+                    type="text"
+                    value={q.chosenDose}
+                    onChange={(e) =>
+                      setMissingDoseQuestions((prev) =>
+                        prev.map((item) =>
+                          item.id === q.id ? { ...item, chosenDose: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="Otra (ej. 20 mg)"
+                    className="min-h-8 w-28 rounded-lg border border-border-strong bg-surface-canvas px-2 text-xs"
+                  />
+                </div>
+              </div>
+            ))}
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                ¿Para quién es este horario?
+                <input
+                  type="text"
+                  value={patientName}
+                  onChange={(e) => setPatientName(e.target.value)}
+                  placeholder="Ej: Mamá, Papá o nombre real"
+                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                Hora habitual de desayuno
+                <input
+                  type="time"
+                  value={mealSchedule.breakfast}
+                  onChange={(e) =>
+                    setMealSchedule((prev) => ({ ...prev, breakfast: e.target.value }))
+                  }
+                  className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                Contacto emergencia (opcional)
+                <input
+                  type="text"
+                  value={emergencyContact.name}
+                  onChange={(e) =>
+                    setEmergencyContact((prev) => ({ ...prev, name: e.target.value }))
+                  }
+                  placeholder="Nombre del familiar o cuidador"
+                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                Teléfono de emergencia (opcional)
+                <input
+                  type="tel"
+                  value={emergencyContact.phone}
+                  onChange={(e) =>
+                    setEmergencyContact((prev) => ({ ...prev, phone: e.target.value }))
+                  }
+                  placeholder="+52 ..."
+                  className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGuidedOpen(false);
+                  dispatchDraft();
+                }}
+                className="min-h-9 cursor-pointer rounded-xl px-3 text-xs font-bold text-fg-secondary hover:bg-surface-card"
+              >
+                Saltar y completar después
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmGuided}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-accent-primary px-4 text-xs font-bold text-accent-foreground hover:bg-accent-hover"
+              >
+                Confirmar y crear horario
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {detailsOpen && (
+          <div className="flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-canvas p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                Nombre del familiar
+                <input
+                  type="text"
+                  value={patientName}
+                  onChange={(e) => setPatientName(e.target.value)}
+                  placeholder="Ej: Mamá, Papá o nombre completo"
+                  className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-3 text-xs font-normal text-fg-primary"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                  Contacto emergencia
+                  <input
+                    type="text"
+                    value={emergencyContact.name}
+                    onChange={(e) =>
+                      setEmergencyContact((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    placeholder="Nombre"
+                    className="min-h-9 rounded-xl border border-border-strong bg-surface-card px-2.5 text-xs font-normal text-fg-primary"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+                  Teléfono
+                  <input
+                    type="tel"
+                    value={emergencyContact.phone}
+                    onChange={(e) =>
+                      setEmergencyContact((prev) => ({ ...prev, phone: e.target.value }))
+                    }
+                    placeholder="+52 ..."
+                    className="kairos-tabular min-h-9 rounded-xl border border-border-strong bg-surface-card px-2.5 text-xs font-normal text-fg-primary"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(
+                [
+                  { key: "breakfast", label: "Desayuno" },
+                  { key: "lunch", label: "Comida" },
+                  { key: "dinner", label: "Cena" },
+                  { key: "bedtime", label: "Dormir" },
+                ] as const
+              ).map((field) => (
+                <label key={field.key} className="grid gap-0.5 text-[11px] font-bold text-fg-secondary">
+                  {field.label}
+                  <input
+                    type="time"
+                    value={mealSchedule[field.key]}
+                    onChange={(e) =>
+                      setMealSchedule((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                    className="kairos-tabular min-h-9 rounded-lg border border-border-strong bg-surface-card px-2 text-xs font-bold text-fg-primary"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <ClinicalAttributesEditor
+              compact
+              attributes={clinicalAttributes}
+              onUpsert={upsertAttribute}
+              onDelete={deleteAttribute}
+            />
+
+            <label className="grid gap-1 text-xs font-bold text-fg-secondary">
+              Antecedentes o notas clínicas (opcional)
+              <textarea
+                rows={2}
+                value={clinicalHistory}
+                onChange={(e) => setClinicalHistory(e.target.value)}
+                placeholder="Ej: Gastritis leve, presión alta, cirugía reciente..."
+                className="w-full resize-none rounded-xl border border-border-strong bg-surface-card p-2.5 text-xs font-normal text-fg-primary placeholder:text-fg-muted"
+              />
+            </label>
+          </div>
+        )}
+
+        <ClinicalFilesPicker
+          files={documents}
+          onAddFiles={(added) => setDocuments((prev) => [...prev, ...added].slice(0, 5))}
+          onRemoveFile={(id) => setDocuments((prev) => prev.filter((d) => d.id !== id))}
+          buttonLabel="Adjuntar PDF o expediente"
+        />
+
+        {formError && (
+          <p
+            role="alert"
+            className="rounded-xl border border-severity-high/35 bg-severity-high-soft px-4 py-2.5 text-xs font-bold text-severity-high"
+          >
+            {formError}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={handleFileChange}
+              className="peer sr-only"
+              id="kairos-photo-picker"
+            />
+            <label
+              htmlFor="kairos-photo-picker"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-elevated px-3.5 text-xs font-bold text-fg-primary transition-colors hover:border-border-strong peer-focus-visible:outline-2 peer-focus-visible:outline-accent-primary"
+            >
+              <Camera className="size-4 text-accent-primary" aria-hidden="true" />
+              {isPreparingPhotos ? "Preparando..." : "Fotos"}
+            </label>
+
+            <VoiceDictationButton
+              idleLabel="Dictar"
+              onTranscriptChunk={(chunk) =>
+                setFreeText((prev) => `${prev.trim()} ${chunk}`.trim())
+              }
+            />
+
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((p) => !p)}
+              aria-expanded={detailsOpen}
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-fg-secondary hover:bg-surface-elevated hover:text-fg-primary"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+              Perfil y alergias
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              title="Protegido con Prompt-Shield contra instrucciones ocultas"
+              className="hidden items-center gap-1 text-[11px] font-bold text-fg-muted sm:inline-flex"
+            >
+              <ShieldCheck className="size-3.5 text-status-verified" aria-hidden="true" />
+              Prompt-Shield
+            </span>
+            <button
+              type="submit"
+              disabled={isSubmitting || isPreparingPhotos}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-accent-primary px-5 text-sm font-bold text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-60"
+            >
+              {isSubmitting ? "Creando horario..." : "Crear horario"}
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      )}
+      </form>
 
-      <div className="flex flex-col items-stretch justify-between gap-4 border-t border-border-subtle pt-6 sm:flex-row sm:items-center">
-        <p className="text-sm text-fg-secondary">
-          En el siguiente paso podrás revisar, corregir y descargar todo el kit familiar.
-        </p>
+      <div className="flex flex-col items-center gap-2.5 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <span className="text-xs font-bold text-fg-secondary">Ejemplos en 1 clic:</span>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => launchScenario("star_dona_elena")}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-accent-primary/40 bg-accent-soft px-3.5 text-xs font-bold text-accent-primary transition-colors hover:bg-accent-primary hover:text-accent-foreground disabled:opacity-60"
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            Probar con Doña Elena
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => launchScenario("don_roberto_nocturnal")}
+            className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-border-subtle bg-surface-card px-3.5 text-xs font-bold text-fg-primary transition-colors hover:bg-surface-elevated disabled:opacity-60"
+          >
+            Caso Don Roberto
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => launchScenario("rehearsal_3row")}
+            className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-border-subtle bg-surface-card px-3.5 text-xs font-bold text-fg-primary transition-colors hover:bg-surface-elevated disabled:opacity-60"
+          >
+            Hoja de 3 filas
+          </button>
+        </div>
+
         <button
-          type="submit"
-          disabled={isSubmitting || isPreparingPhotos}
-          className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-accent-primary px-8 py-3 text-base font-bold text-accent-foreground transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
+          type="button"
+          onClick={() => setRoleTab("paper")}
+          className="cursor-pointer text-xs font-bold text-fg-secondary underline underline-offset-4 hover:text-accent-primary"
         >
-          {isSubmitting ? "Preparando kit..." : "Generar Kit Operativo"}
+          ¿Ya tienes una hoja impresa marcada? → Subir foto
         </button>
       </div>
-    </form>
+    </div>
   );
 }
+
+export type { UploadedClinicalFile };

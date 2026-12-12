@@ -31,4 +31,16 @@ describe("generateCarePlanIcs", () => {
       expect(byteLength, `Line exceeded 75 UTF-8 octets: "${line}"`).toBeLessThanOrEqual(75);
     }
   });
+
+  it("supports configurable leadMinutes and optional exact-time VALARM", () => {
+    const plan = buildDemoCarePlan();
+    const ics = generateCarePlanIcs(plan, {
+      startDate: new Date(2026, 11, 10, 6, 0, 0),
+      timeZone: "America/Mexico_City",
+      leadMinutes: 15,
+      includeExactAlarm: true,
+    });
+    expect(ics).toContain("TRIGGER:-PT15M\r\n");
+    expect(ics).toContain("TRIGGER:PT0M\r\n");
+  });
 });

@@ -1,11 +1,18 @@
 /**
- * Root layout for Kairos Next.js 15 App Router.
- * Loads Braille Institute Atkinson Hyperlegible locally via next/font/local
- * to guarantee 1:1 screen-to-paper legibility and zero external font latency.
+ * Root layout for KairosBy Next.js 15 App Router.
+ * Loads Fraunces (display serif), Plus Jakarta Sans (clean UI sans), and local Atkinson
+ * Hyperlegible (clinical dosage legibility), wrapped with MotionProvider and AccountProvider.
  */
 import type { Metadata } from "next";
+import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
+import { PRODUCT_NAME } from "@/brand";
+import type { AccountStateResponse } from "@/public";
+import { getSessionUserIdFromCookies } from "@/server/auth";
+import { fileCareStore } from "@/server/care-store";
+import { AccountProvider } from "@/ui/AccountContext";
+import { MotionProvider } from "@/ui/MotionProvider";
 import "./globals.css";
 
 const kairosSans = localFont({
@@ -25,17 +32,57 @@ const kairosSans = localFont({
   display: "swap",
 });
 
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-fraunces",
+  display: "swap",
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Kairos — Cuaderno de cuidado familiar",
+  title: `${PRODUCT_NAME} — Horario, alertas y cuidado familiar`,
   description:
-    "Una hoja de refrigerador para las familias que se turnan en el cuidado. Revisa qué casilleros quedaron marcados y qué conviene preguntar en la próxima consulta.",
+    "Transforma recetas y cajas en un horario diario exacto y seguro, con recordatorios proactivos, verificación openFDA y hoja imprimible para el refrigerador.",
+  manifest: "/manifest.webmanifest",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+const EMPTY_INITIAL_ACCOUNT_STATE: AccountStateResponse = {
+  authenticated: false,
+  user: null,
+  plans: [],
+  activePlanId: null,
+  doseLogs: {},
+  contingencyLog: {},
+};
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  let initialAccountState: AccountStateResponse = EMPTY_INITIAL_ACCOUNT_STATE;
+  try {
+    const userId = await getSessionUserIdFromCookies();
+    if (userId) {
+      const loaded = await fileCareStore.getAccountState(userId);
+      if (loaded) initialAccountState = loaded;
+    }
+  } catch {
+    initialAccountState = EMPTY_INITIAL_ACCOUNT_STATE;
+  }
+
   return (
-    <html lang="es" className={kairosSans.variable}>
+    <html
+      lang="es"
+      className={`${kairosSans.variable} ${fraunces.variable} ${plusJakarta.variable}`}
+    >
       <body className="bg-surface-canvas text-fg-primary antialiased selection:bg-accent-soft selection:text-fg-primary">
-        {children}
+        <MotionProvider>
+          <AccountProvider initialState={initialAccountState}>{children}</AccountProvider>
+        </MotionProvider>
       </body>
     </html>
   );

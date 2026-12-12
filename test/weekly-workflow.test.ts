@@ -1,5 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +11,11 @@ import { changeReview, startReview, dexArguments } from "@/ui/paper-photo";
 import { DeskaExportBar } from "@/ui/DeskaExportBar";
 import { weeklyNoteBlob } from "@/print/download-weekly-note";
 import { WeeklyVisitNotePdf } from "@/print/WeeklyVisitNotePdf";
+import { buildFridgeScheduleDocument } from "@/print/FridgeSchedulePdf";
+import { buildEmergencyCardDocument } from "@/print/EmergencyCardPdf";
+import { buildPaperRehearsalPlan } from "@/core/demo-fixture";
+import { generateCarePlanIcs } from "@/core/ics";
+import HomePage from "@/app/page";
 
 const week = "2026-12-07";
 const plan = buildDemoCarePlan();
@@ -49,6 +55,33 @@ beforeEach(() => {
   vi.stubGlobal("window", { location: { origin: path.resolve("public") } });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it("displays KairosBy on the web, print kit, calendar and panel without changing the identities of existing sheets or events", async () => {
+  const kit = buildPaperRehearsalPlan();
+  const sheet = await createPaperSheet(kit, week);
+  expect(sheet.planRef).toBe("KP1-675E4774E632B707F938");
+  const record = verifyWeeklyPaperRecord(sheet, { schema: "kairos.paper.v1", planRef: sheet.planRef, weekStart: week,
+    rows: sheet.rows.map(({ id }) => ({ id, marks: "0000000" })) });
+
+  const home = renderToStaticMarkup(React.createElement(HomePage));
+  expect(home).toContain("Espacio de trabajo de KairosBy");
+  expect(home).toContain("KairosBy organiza horarios");
+  for (const doc of [await buildFridgeScheduleDocument(kit, week), buildEmergencyCardDocument(kit), WeeklyVisitNotePdf({ sheet, record })]) {
+    expect(doc.props.author).toBe("KairosBy");
+    expect(text(doc)).toContain("KairosBy");
+    expect(text(doc)).not.toMatch(/\bKairos\b/i);
+  }
+  const calendar = generateCarePlanIcs(kit).replace(/\r\n /g, "");
+  expect(calendar).toContain("X-WR-CALNAME:KairosBy");
+  expect(calendar).toContain("SUMMARY:KairosBy");
+  expect(calendar).toContain(`UID:kairos-${kit.patient.id}-${kit.schedule[0]!.id}@kairos.app`);
+  const custom = "Kairos familiar: texto propio.";
+  expect(text(buildEmergencyCardDocument({ ...kit, disclaimer: custom }))).toContain(custom);
+
+  const panel = JSON.parse(await readFile("panels/kairos/panel.json", "utf8"));
+  expect([panel.id, panel.name]).toEqual(["kairos-med-tracker", "KairosBy"]);
+  expect(await readFile("panels/kairos/index.html", "utf8")).toContain('<h1 class="brand-title">KairosBy</h1>');
+});
 
 it("replaces a 19/21 scan with 20/21: the actual printed note and exact Dex argument agree", async () => {
   const sheet = await createPaperSheet(three, week);

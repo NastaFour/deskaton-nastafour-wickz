@@ -6,7 +6,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Clock, Eye, Printer } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock, Edit3 } from "lucide-react";
 import {
   BLOCK_LABELS,
   type CarePlan,
@@ -40,9 +40,9 @@ export function CarePlanPreview({
   onMealScheduleChange,
   headingRef,
 }: CarePlanPreviewProps) {
-  const [bwProof, setBwProof] = useState(false);
   const [editingMedId, setEditingMedId] = useState<string | null>(null);
   const [showMealEditor, setShowMealEditor] = useState(false);
+  const [showMedEditor, setShowMedEditor] = useState(false);
   const scrollToMedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -57,6 +57,7 @@ export function CarePlanPreview({
   }, [editingMedId]);
 
   const handleEditDose = (medId: string) => {
+    setShowMedEditor(true);
     if (editingMedId === medId) {
       const card = document.getElementById(`med-card-${medId}`);
       card?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -120,6 +121,7 @@ export function CarePlanPreview({
         photos={photos}
         onConfirm={confirmMedication}
         onEdit={handleEditDose}
+        onQuickSetDosage={(medId, dosage) => updateMedication(medId, { dosage }, false)}
       />
 
       <section className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-card p-5 sm:p-7">
@@ -146,25 +148,6 @@ export function CarePlanPreview({
             >
               <Clock className="size-4 text-accent-primary" aria-hidden="true" />
               Ajustar comidas
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setBwProof((prev) => !prev)}
-              aria-pressed={bwProof}
-              className={cn(
-                "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors",
-                bwProof
-                  ? "border-fg-primary bg-fg-primary text-surface-card"
-                  : "border-border-strong bg-surface-card text-fg-primary hover:bg-surface-elevated",
-              )}
-            >
-              {bwProof ? (
-                <Eye className="size-4" aria-hidden="true" />
-              ) : (
-                <Printer className="size-4" aria-hidden="true" />
-              )}
-              Vista en blanco y negro
             </button>
           </div>
         </div>
@@ -200,30 +183,7 @@ export function CarePlanPreview({
           </div>
         )}
 
-        <div aria-live="polite">
-          {bwProof && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-fg-primary/30 bg-surface-elevated px-4 py-2.5 text-xs font-bold text-fg-primary">
-              <span>
-                Modo prueba óptica activo: simulación de impresión láser en blanco y negro a 1 metro
-                de distancia.
-              </span>
-              <button
-                type="button"
-                onClick={() => setBwProof(false)}
-                className="shrink-0 cursor-pointer underline underline-offset-4"
-              >
-                Volver a color
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div
-          className={cn(
-            "kairos-schedule-stage flex flex-col gap-5 rounded-xl bg-surface-canvas/70 p-4 sm:p-5",
-            bwProof && "kairos-bw-proof",
-          )}
-        >
+        <div className="kairos-schedule-stage flex flex-col gap-5 rounded-xl bg-surface-canvas/70 p-4 sm:p-5">
           <div className="flex flex-col gap-3 border-b border-border-strong/50 pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="rounded-lg border border-fg-primary/25 bg-surface-card px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-fg-primary">
@@ -286,9 +246,6 @@ export function CarePlanPreview({
                             >
                               {dose.time}
                             </span>
-                            <span className="rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-bold text-fg-secondary">
-                              Casillas Lu–Do en el PDF impreso
-                            </span>
                           </div>
 
                           <ul className="flex flex-col gap-2">
@@ -349,15 +306,34 @@ export function CarePlanPreview({
         </div>
       </section>
 
-      <MedicationListEditor
-        medications={plan.medications}
-        interactionsStale={interactionsStale}
-        editingMedId={editingMedId}
-        onEditingMedIdChange={setEditingMedId}
-        onUpdateMedication={updateMedication}
-        onRemoveMedication={removeMedication}
-        onAddMedication={addMedication}
-      />
+      <div className="rounded-2xl border border-border-subtle bg-surface-card">
+        <button
+          type="button"
+          onClick={() => setShowMedEditor((prev) => !prev)}
+          aria-expanded={showMedEditor}
+          className="flex min-h-13 w-full cursor-pointer items-center justify-between gap-3 px-5 py-3 text-left text-sm font-bold text-fg-primary hover:bg-surface-elevated/60"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Edit3 className="size-4 text-accent-primary" aria-hidden="true" />
+            Editar o agregar medicinas ({plan.medications.length})
+          </span>
+          {showMedEditor ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+        </button>
+
+        {(showMedEditor || interactionsStale) && (
+          <div className="border-t border-border-subtle p-5">
+            <MedicationListEditor
+              medications={plan.medications}
+              interactionsStale={interactionsStale}
+              editingMedId={editingMedId}
+              onEditingMedIdChange={setEditingMedId}
+              onUpdateMedication={updateMedication}
+              onRemoveMedication={removeMedication}
+              onAddMedication={addMedication}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

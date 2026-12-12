@@ -9,6 +9,7 @@ import {
   buildDemoCarePlan,
   buildSchedule,
   getNextDose,
+  parseSpanishPrescriptionText,
 } from "@/core";
 import type { MedicationItem } from "@/public";
 
@@ -161,5 +162,67 @@ describe("getNextDose", () => {
     expect(afterMidnight.nextDose?.id).toBe("dose-manana-0715");
     expect(afterMidnight.isTomorrow).toBe(true);
     expect(afterMidnight.minutesUntil).toBe(375); // 6h 15m from 01:00 to 07:15
+  });
+});
+
+describe("exact clock schedules and parser", () => {
+  it("expands a single preferredTimes anchor across timesPerDay and frequencyHours", () => {
+    const meds: MedicationItem[] = [
+      {
+        id: "med-amox-500",
+        brandName: "Amoxicilina",
+        activeIngredientEs: "Amoxicilina",
+        activeIngredientEn: "amoxicillin",
+        dosage: "500 mg",
+        frequencyHours: 8,
+        timesPerDay: 3,
+        intakeCondition: "indistinto",
+        preferredTimes: ["07:00"],
+      },
+    ];
+    const { schedule } = buildSchedule(meds, DEMO_PATIENT.mealSchedule);
+    expect(schedule.map((s) => s.time)).toEqual(["07:00", "15:00", "23:00"]);
+  });
+
+  it("never shifts explicit preferredTimes by +/-15 min into a nearby slot", () => {
+    const meds: MedicationItem[] = [
+      {
+        id: "med-a",
+        brandName: "Med A",
+        activeIngredientEs: "A",
+        activeIngredientEn: "a",
+        dosage: "10 mg",
+        frequencyHours: 12,
+        timesPerDay: 2,
+        intakeCondition: "indistinto",
+        preferredTimes: ["09:00", "21:00"],
+      },
+      {
+        id: "med-b",
+        brandName: "Med B",
+        activeIngredientEs: "B",
+        activeIngredientEn: "b",
+        dosage: "20 mg",
+        frequencyHours: 24,
+        timesPerDay: 1,
+        intakeCondition: "indistinto",
+        preferredTimes: ["09:10"],
+      },
+    ];
+    const { schedule } = buildSchedule(meds, DEMO_PATIENT.mealSchedule);
+    expect(schedule.map((s) => s.time)).toEqual(["09:00", "09:10", "21:00"]);
+  });
+
+  it("extracts time lists ('a las 9 y 21') and anchor phrases ('cada 8 horas empezando a las 7 am')", () => {
+    const parsed = parseSpanishPrescriptionText(
+      "Losartán 50 mg a las 9 y 21; Amoxicilina 500 mg cada 8 horas empezando a las 7 am",
+    );
+    const losartan = parsed.medications.find((m) => m.activeIngredientEn === "losartan");
+    const amox = parsed.medications.find((m) => m.activeIngredientEn === "amoxicillin");
+
+    expect(losartan?.preferredTimes).toEqual(["09:00", "21:00"]);
+    expect(amox?.preferredTimes).toEqual(["07:00"]);
+    expect(amox?.timesPerDay).toBe(3);
+    expect(amox?.frequencyHours).toBe(8);
   });
 });

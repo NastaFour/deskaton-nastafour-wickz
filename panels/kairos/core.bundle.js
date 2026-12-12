@@ -24,22 +24,36 @@ var KairosCore = (() => {
     BLOCK_LABELS: () => BLOCK_LABELS,
     CLINICAL_DISCLAIMER: () => CLINICAL_DISCLAIMER,
     CarePlanSchema: () => CarePlanSchema,
+    DEFAULT_REMINDER_PREFERENCE: () => DEFAULT_REMINDER_PREFERENCE,
     DEMO_MEDICATIONS: () => DEMO_MEDICATIONS,
     DEMO_PATIENT: () => DEMO_PATIENT,
+    auditAndResolveSchedule: () => auditAndResolveSchedule,
     buildDemoCarePlan: () => buildDemoCarePlan,
+    buildFamilyShareMessage: () => buildFamilyShareMessage,
+    buildPaperRehearsalPlan: () => buildPaperRehearsalPlan,
     buildSchedule: () => buildSchedule,
+    buildUpcomingNotifications: () => buildUpcomingNotifications,
+    checkAllergyConflicts: () => checkAllergyConflicts,
     checkInteractionsCore: () => checkInteractionsCore,
     checkInteractionsFromSnapshotSync: () => checkInteractionsFromSnapshotSync,
     countPaperMarks: () => countPaperMarks,
     createPaperSheet: () => createPaperSheet,
     currentPaperWeek: () => currentPaperWeek,
     decodePlanToken: () => decodePlanToken,
+    diffWeeklyPaperRecords: () => diffWeeklyPaperRecords,
     encodePlanToken: () => encodePlanToken,
+    findDueNotificationTriggers: () => findDueNotificationTriggers,
+    formatDoseNotification: () => formatDoseNotification,
     getNextDose: () => getNextDose,
     getPaperPlanRef: () => getPaperPlanRef,
+    inspectDeskaPaperBlob: () => inspectDeskaPaperBlob,
     isPaperWeek: () => isPaperWeek,
+    locateSheetFiducials: () => locateSheetFiducials,
     normalizeIngredientName: () => normalizeIngredientName,
     parseWeeklyPaperRecord: () => parseWeeklyPaperRecord,
+    readPaperRow: () => readPaperRow,
+    reconcilePaperReading: () => reconcilePaperReading,
+    sampleSheetFromFiducials: () => sampleSheetFromFiducials,
     verifyWeeklyPaperRecord: () => verifyWeeklyPaperRecord
   });
 
@@ -19787,12 +19801,34 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     relation: external_exports.string().trim().min(1).max(60),
     phone: external_exports.string().trim().min(3).max(40)
   });
+  var ClinicalAttributeCategorySchema = external_exports.enum([
+    "allergy",
+    "condition",
+    "intolerance",
+    "preference",
+    "restriction",
+    "custom"
+  ]);
+  var ClinicalAttributeSeveritySchema = external_exports.enum(["alta", "moderada", "leve"]);
+  var ClinicalAttributeSchema = external_exports.object({
+    id: external_exports.string().trim().min(1).max(100),
+    label: external_exports.string().trim().min(1).max(120),
+    category: ClinicalAttributeCategorySchema,
+    customCategory: external_exports.string().trim().max(40).optional(),
+    severity: ClinicalAttributeSeveritySchema.optional(),
+    reaction: external_exports.string().trim().max(240).optional(),
+    notes: external_exports.string().trim().max(300).optional(),
+    source: external_exports.enum(["user", "agent"]).default("user"),
+    updatedAt: external_exports.iso.datetime()
+  });
   var PatientProfileSchema = external_exports.object({
     id: external_exports.string().trim().min(1).max(80),
     name: external_exports.string().trim().min(1).max(120),
     allergies: external_exports.array(external_exports.string().trim().min(1).max(80)).max(20),
     emergencyContact: EmergencyContactSchema,
-    mealSchedule: MealScheduleSchema
+    mealSchedule: MealScheduleSchema,
+    clinicalHistory: external_exports.string().trim().max(1200).optional(),
+    clinicalAttributes: external_exports.array(ClinicalAttributeSchema).max(40).optional()
   });
   var MedicationItemSchema = external_exports.object({
     id: external_exports.string().trim().min(1).max(100),
@@ -19807,6 +19843,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     confidence: external_exports.number().min(0).max(1).optional(),
     needsReview: external_exports.boolean().optional(),
     durationDays: external_exports.number().int().min(1).max(365).nullable().optional(),
+    preferredTimes: external_exports.array(external_exports.string().regex(TIME_HHMM_REGEX)).max(6).optional(),
     sourceImageIndices: external_exports.array(external_exports.number().int().min(0)).optional(),
     pharmClassEpc: external_exports.array(external_exports.string()).optional()
   });
@@ -19815,7 +19852,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     drugsInvolved: external_exports.tuple([external_exports.string().min(1), external_exports.string().min(1)]),
     severity: AlertSeveritySchema,
     summaryForDoctor: external_exports.string().trim().min(1).max(800),
-    sourceUrl: external_exports.string().url(),
+    sourceUrl: external_exports.url(),
     rawExcerpt: external_exports.string().max(1200).optional(),
     setId: external_exports.string().max(100).optional(),
     matchedBy: external_exports.enum(["generic_name", "pharm_class", "warning_text"]).optional(),
@@ -19834,6 +19871,23 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     medications: external_exports.array(ScheduledMedicationEntrySchema).min(1),
     takenToday: external_exports.boolean().optional()
   });
+  var ScheduleVetoRuleSchema = external_exports.enum([
+    "absorption_spacing",
+    "nocturnal_diuretic",
+    "duplicate_nsaid",
+    "allergy_conflict",
+    "evening_statin",
+    "morning_corticosteroid"
+  ]);
+  var ScheduleVetoSummarySchema = external_exports.object({
+    id: external_exports.string().trim().min(1).max(120),
+    rule: ScheduleVetoRuleSchema,
+    severity: external_exports.enum(["alta", "moderada"]),
+    reason: external_exports.string().trim().min(1).max(400),
+    resolution: external_exports.string().trim().min(1).max(400),
+    originalTime: external_exports.string().regex(TIME_HHMM_REGEX).optional(),
+    adjustedTime: external_exports.string().regex(TIME_HHMM_REGEX).optional()
+  });
   var CarePlanSchema = external_exports.object({
     patient: PatientProfileSchema,
     medications: external_exports.array(MedicationItemSchema).min(1),
@@ -19842,8 +19896,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     prnMedications: external_exports.array(MedicationItemSchema).optional(),
     unverifiedMedications: external_exports.array(external_exports.string()).optional(),
     failedMedications: external_exports.array(external_exports.string()).optional(),
+    scheduleVetoes: external_exports.array(ScheduleVetoSummarySchema).optional(),
     disclaimer: external_exports.string().min(1).default(CLINICAL_DISCLAIMER),
-    generatedAt: external_exports.string().datetime()
+    generatedAt: external_exports.iso.datetime()
   });
   var BLOCK_LABELS = {
     manana: "Ma\xF1ana",
@@ -19856,6 +19911,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var UploadedImageSchema = external_exports.object({
     mimeType: external_exports.enum(["image/jpeg", "image/png", "image/webp"]),
     base64: external_exports.string().min(16).max(15e5)
+  });
+  var UploadedClinicalFileSchema = external_exports.object({
+    fileName: external_exports.string().trim().min(1).max(180),
+    mimeType: external_exports.string().trim().min(1).max(120),
+    base64: external_exports.string().min(4).max(12e6)
   });
   var ExtractRequestSchema = external_exports.object({
     images: external_exports.array(UploadedImageSchema).min(1).max(6),
@@ -19883,6 +19943,201 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     failedMedications: external_exports.array(external_exports.string()),
     sourceMode: DataSourceModeSchema,
     disclaimer: external_exports.string().min(1)
+  });
+  var DemoScenarioSchema = external_exports.enum([
+    "star_dona_elena",
+    "don_roberto_nocturnal",
+    "rehearsal_3row",
+    "veto_levothyroxine",
+    "dona_elena_4row"
+  ]);
+  var IntakeSourceModeSchema = external_exports.enum([
+    "gemini_live",
+    "demo_cached_capture",
+    "demo_scenario",
+    "text_gemini",
+    "text_deterministic"
+  ]);
+  var OrchestrateRequestSchema = external_exports.object({
+    patientName: external_exports.string().trim().min(1).max(120),
+    allergies: external_exports.array(external_exports.string().trim().min(1).max(80)).max(20).default([]),
+    clinicalAttributes: external_exports.array(ClinicalAttributeSchema).max(40).optional(),
+    emergencyContact: EmergencyContactSchema,
+    mealSchedule: MealScheduleSchema,
+    images: external_exports.array(UploadedImageSchema).max(6).default([]),
+    documents: external_exports.array(UploadedClinicalFileSchema).max(5).optional(),
+    freeText: external_exports.string().trim().max(4e3).optional(),
+    clinicalHistory: external_exports.string().trim().max(1200).optional(),
+    liveOcr: external_exports.boolean().optional().default(false),
+    fictionalMaterialsConsent: external_exports.boolean().optional(),
+    demoScenario: DemoScenarioSchema.optional()
+  });
+  var PaperReadRequestSchema = external_exports.object({
+    image: UploadedImageSchema,
+    expectedRowCount: external_exports.number().int().min(1).max(20),
+    fictionalMaterialsConsent: external_exports.boolean()
+  });
+  var PaperReadResponseSchema = external_exports.object({
+    printedPlanRef: external_exports.string(),
+    printedWeekStart: external_exports.string(),
+    rows: external_exports.array(
+      external_exports.object({
+        id: external_exports.string(),
+        marks: external_exports.string()
+      })
+    ),
+    warnings: external_exports.array(external_exports.string())
+  });
+
+  // src/public/account.ts
+  var DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+  var MedicationStockSchema = external_exports.object({
+    medicationId: external_exports.string().min(1).max(120),
+    pillsRemaining: external_exports.number().int().min(0).max(999),
+    pillsPerDay: external_exports.number().min(0).max(24),
+    updatedAt: external_exports.iso.datetime()
+  });
+  var DailyDoseLogEntrySchema = external_exports.object({
+    dateKey: external_exports.string().regex(DATE_KEY_REGEX),
+    doseId: external_exports.string().min(1).max(80),
+    status: external_exports.enum(["taken", "skipped"]),
+    takenAt: external_exports.iso.datetime(),
+    note: external_exports.string().max(240).optional()
+  });
+  var ContingencyAdjustedSlotSchema = external_exports.object({
+    doseId: external_exports.string().min(1).max(80),
+    medicationName: external_exports.string().min(1).max(160),
+    originalTime: external_exports.string().regex(TIME_HHMM_REGEX),
+    adjustedTime: external_exports.string().regex(TIME_HHMM_REGEX),
+    reason: external_exports.string().min(1).max(300)
+  });
+  var MemoryAudienceSchema = external_exports.enum([
+    "both",
+    "user_only",
+    "agent_only",
+    "ephemeral"
+  ]);
+  var FamilyMemoryNoteSchema = external_exports.object({
+    id: external_exports.string().min(1).max(120),
+    createdAt: external_exports.iso.datetime(),
+    updatedAt: external_exports.iso.datetime().optional(),
+    dateKey: external_exports.string().regex(DATE_KEY_REGEX),
+    text: external_exports.string().min(1).max(400),
+    category: external_exports.string().min(1).max(60),
+    audience: MemoryAudienceSchema,
+    source: external_exports.enum(["user", "agent"]),
+    doctorRelevant: external_exports.boolean().optional()
+  });
+  var ClinicalDocumentCategorySchema = external_exports.enum(["pdf", "image", "text", "document"]);
+  var ClinicalDocumentSchema = external_exports.object({
+    id: external_exports.string().min(1).max(120),
+    fileName: external_exports.string().min(1).max(180),
+    mimeType: external_exports.string().min(1).max(120),
+    fileCategory: ClinicalDocumentCategorySchema,
+    sizeBytes: external_exports.number().int().min(1).max(2e7),
+    sha256Prefix: external_exports.string().min(8).max(64),
+    uploadedAt: external_exports.iso.datetime(),
+    extractedSummary: external_exports.string().min(1).max(2e3),
+    keyFindings: external_exports.array(external_exports.string().max(260)).max(12),
+    detectedMedications: external_exports.array(external_exports.string().max(160)).max(15),
+    detectedAttributes: external_exports.array(external_exports.string().max(120)).max(15),
+    poweredBy: external_exports.enum(["gemini_multimodal", "local_parser"]),
+    shieldStatus: external_exports.enum(["CLEAN", "SANITIZED"]),
+    plainTextDigest: external_exports.string().max(4e3).optional(),
+    thumbnailDataUrl: external_exports.string().max(32e3).optional(),
+    origin: external_exports.enum(["intake", "chat", "expediente"]).optional()
+  });
+  var ChatToolExecutionSchema = external_exports.object({
+    tool: external_exports.string().min(1).max(80),
+    summary: external_exports.string().min(1).max(320),
+    before: external_exports.string().max(200).optional(),
+    after: external_exports.string().max(200).optional(),
+    status: external_exports.enum(["applied", "checked", "blocked"])
+  });
+  var ChatMessageAttachmentSchema = external_exports.object({
+    id: external_exports.string().min(1).max(120),
+    fileName: external_exports.string().min(1).max(180),
+    fileCategory: ClinicalDocumentCategorySchema
+  });
+  var ChatMessageSchema = external_exports.object({
+    id: external_exports.string().min(1).max(120),
+    role: external_exports.enum(["user", "assistant"]),
+    createdAt: external_exports.iso.datetime(),
+    text: external_exports.string().min(1).max(2400),
+    attachments: external_exports.array(ChatMessageAttachmentSchema).max(5).optional(),
+    modelUsed: external_exports.string().max(80).optional(),
+    poweredBy: external_exports.enum(["gemini_agent", "clinical_engine"]).optional(),
+    fallbackReason: external_exports.string().max(240).optional(),
+    riskLevel: external_exports.enum(["bajo", "moderado", "alto"]).optional(),
+    toolExecutions: external_exports.array(ChatToolExecutionSchema).max(12).optional(),
+    doctorQuestion: external_exports.string().max(500).optional(),
+    memoryIdsSaved: external_exports.array(external_exports.string().max(120)).max(8).optional()
+  });
+  var ContingencyDecisionRecordSchema = external_exports.object({
+    id: external_exports.string().min(1).max(120),
+    createdAt: external_exports.iso.datetime(),
+    dateKey: external_exports.string().regex(DATE_KEY_REGEX),
+    kind: external_exports.enum(["auto", "missed_dose", "symptom_or_extra"]),
+    userInput: external_exports.string().min(1).max(400),
+    headline: external_exports.string().min(1).max(220),
+    riskLevel: external_exports.enum(["bajo", "moderado", "alto"]),
+    actionTaken: external_exports.string().min(1).max(600),
+    adjustedSlots: external_exports.array(ContingencyAdjustedSlotSchema).max(12),
+    doctorQuestion: external_exports.string().max(500).optional(),
+    appliedToToday: external_exports.boolean(),
+    poweredBy: external_exports.enum(["gemini_agent", "clinical_engine"]).optional(),
+    agentSteps: external_exports.array(external_exports.string().max(220)).max(6).optional(),
+    executedActions: external_exports.array(external_exports.string().max(220)).max(6).optional(),
+    autoCategory: external_exports.string().max(60).optional(),
+    audience: MemoryAudienceSchema.optional(),
+    savedToMemory: external_exports.boolean().optional()
+  });
+  var ArchivedChatThreadSchema = external_exports.object({
+    threadNumber: external_exports.number().int().min(1),
+    closedAt: external_exports.iso.datetime(),
+    messageCount: external_exports.number().int().min(0),
+    summary: external_exports.string().min(1).max(2e3)
+  });
+  var ChatTokenStatsSchema = external_exports.object({
+    estimatedContextTokens: external_exports.number().int().min(0),
+    lastPromptTokens: external_exports.number().int().min(0).optional(),
+    lastCachedTokens: external_exports.number().int().min(0).optional(),
+    lastOutputTokens: external_exports.number().int().min(0).optional(),
+    totalTokensSavedByCache: external_exports.number().int().min(0).optional(),
+    updatedAt: external_exports.iso.datetime()
+  });
+  var SavedFamilyPlanSchema = external_exports.object({
+    id: external_exports.string().min(1).max(100),
+    label: external_exports.string().min(1).max(120),
+    planRef: external_exports.string().min(1).max(80),
+    plan: CarePlanSchema,
+    medStock: external_exports.record(external_exports.string(), MedicationStockSchema),
+    customCategories: external_exports.array(external_exports.string().min(1).max(40)).max(15).optional(),
+    memoryNotes: external_exports.array(FamilyMemoryNoteSchema).max(60).optional(),
+    planStartedAt: external_exports.iso.datetime().optional(),
+    clinicalDocuments: external_exports.array(ClinicalDocumentSchema).max(20).optional(),
+    chatHistory: external_exports.array(ChatMessageSchema).max(80).optional(),
+    activeThreadNumber: external_exports.number().int().min(1).max(999).optional(),
+    compactedContextSummary: external_exports.string().max(2500).optional(),
+    archivedThreads: external_exports.array(ArchivedChatThreadSchema).max(20).optional(),
+    threadTokenStats: ChatTokenStatsSchema.optional(),
+    createdAt: external_exports.iso.datetime(),
+    updatedAt: external_exports.iso.datetime()
+  });
+  var UserProfileSchema = external_exports.object({
+    id: external_exports.string().min(1).max(100),
+    email: external_exports.email(),
+    displayName: external_exports.string().min(1).max(120),
+    isDemo: external_exports.boolean().optional(),
+    createdAt: external_exports.iso.datetime()
+  });
+  var AccountStateResponseSchema = external_exports.object({
+    authenticated: external_exports.boolean(),
+    user: UserProfileSchema.nullable(),
+    plans: external_exports.array(SavedFamilyPlanSchema),
+    activePlanId: external_exports.string().nullable(),
+    doseLogs: external_exports.record(external_exports.string(), external_exports.array(DailyDoseLogEntrySchema)),
+    contingencyLog: external_exports.record(external_exports.string(), external_exports.array(ContingencyDecisionRecordSchema))
   });
 
   // src/core/normalize.ts
@@ -19930,6 +20185,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     atorvastatina: "atorvastatin",
     lipitor: "atorvastatin",
     simvastatina: "simvastatin",
+    zocor: "simvastatin",
+    lovastatina: "lovastatin",
     rosuvastatina: "rosuvastatin",
     pravastatina: "pravastatin",
     amlodipino: "amlodipine",
@@ -19945,6 +20202,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     levotiroxina: "levothyroxine",
     eutirox: "levothyroxine",
     synthroid: "levothyroxine",
+    alendronato: "alendronate",
+    "acido alendronico": "alendronate",
+    fosamax: "alendronate",
+    risedronato: "risedronate",
     furosemida: "furosemide",
     lasix: "furosemide",
     hidroclorotiazida: "hydrochlorothiazide",
@@ -19971,12 +20232,24 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     azitromicina: "azithromycin",
     ciprofloxacino: "ciprofloxacin",
     ciprofloxacina: "ciprofloxacin",
+    levofloxacino: "levofloxacin",
+    levofloxacina: "levofloxacin",
     "insulina glargina": "insulin glargine",
     alopurinol: "allopurinol",
     colchicina: "colchicine",
     salbutamol: "albuterol",
     prednisona: "prednisone",
+    prednisolona: "prednisolone",
     dexametasona: "dexamethasone",
+    "carbonato de calcio": "calcium carbonate",
+    "calcium carbonate": "calcium carbonate",
+    calcio: "calcium carbonate",
+    calcium: "calcium carbonate",
+    "sulfato ferroso": "ferrous sulfate",
+    "ferrous sulfate": "ferrous sulfate",
+    hierro: "ferrous sulfate",
+    iron: "ferrous sulfate",
+    magnesio: "magnesium",
     tramadol: "tramadol",
     morfina: "morphine",
     litio: "lithium",
@@ -20073,6 +20346,20 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return base;
   }
   function computeMedicationTimes(med, meals) {
+    if (med.preferredTimes && med.preferredTimes.length > 0) {
+      const explicit = med.preferredTimes.slice(0, 6).map((hhmm) => toLogicalMinutes(parseTimeToMinutes(hhmm)));
+      if (explicit.length === 1 && med.timesPerDay > 1 && med.frequencyHours !== null && med.frequencyHours >= 4 && med.frequencyHours <= 12) {
+        const anchor2 = explicit[0];
+        const intervalMin = med.frequencyHours * 60;
+        const count = Math.min(6, med.timesPerDay);
+        const expanded = [];
+        for (let i = 0; i < count; i += 1) {
+          expanded.push(toLogicalMinutes(anchor2 + i * intervalMin));
+        }
+        return Array.from(new Set(expanded)).sort((a, b) => a - b);
+      }
+      return explicit;
+    }
     const breakfast = toLogicalMinutes(parseTimeToMinutes(meals.breakfast));
     const lunch = toLogicalMinutes(parseTimeToMinutes(meals.lunch));
     const dinner = toLogicalMinutes(parseTimeToMinutes(meals.dinner));
@@ -20103,9 +20390,21 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (times === 1) return [breakfast];
     if (times === 2) return [breakfast, clamp(breakfast + 720, dinner, bedtime)];
     if (times === 3) {
+      if (med.frequencyHours === 8) {
+        return [breakfast, clamp(breakfast + 480, breakfast + 300, dinner - 60), clamp(breakfast + 960, dinner, bedtime)];
+      }
       return [breakfast, Math.min(breakfast + 480, dinner - 60), Math.min(breakfast + 960, bedtime)];
     }
     if (times === 4) {
+      if (med.frequencyHours === 6) {
+        const span2 = Math.max(360, bedtime - breakfast);
+        return [
+          breakfast,
+          Math.round(breakfast + span2 / 3),
+          Math.round(breakfast + span2 * 2 / 3),
+          bedtime
+        ];
+      }
       return [breakfast, breakfast + 360, Math.min(breakfast + 720, dinner), bedtime];
     }
     const span = Math.max(240, bedtime - breakfast);
@@ -20115,7 +20414,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
   }
   function canJoinCluster(cluster, event) {
-    if (Math.abs(event.logicalMinutes - cluster.anchorLogicalMinutes) > CONSOLIDATION_WINDOW_MIN) {
+    if (cluster.hasExactTime || event.exactTime) {
+      if (event.logicalMinutes !== cluster.anchorLogicalMinutes) return false;
+    } else if (Math.abs(event.logicalMinutes - cluster.anchorLogicalMinutes) > CONSOLIDATION_WINDOW_MIN) {
       return false;
     }
     if (event.intakeCondition === "ayunas" && cluster.hasConAlimentos) return false;
@@ -20131,6 +20432,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         continue;
       }
       const slotTimes = computeMedicationTimes(med, meals);
+      const hasExactTime = Boolean(med.preferredTimes && med.preferredTimes.length > 0);
       const entry = {
         medicationId: med.id,
         name: med.brandName,
@@ -20141,6 +20443,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         events.push({
           logicalMinutes,
           intakeCondition: med.intakeCondition,
+          exactTime: hasExactTime,
           entry
         });
       }
@@ -20160,11 +20463,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         }
         if (event.intakeCondition === "ayunas") target.hasAyunas = true;
         if (event.intakeCondition === "con_alimentos") target.hasConAlimentos = true;
+        if (event.exactTime) target.hasExactTime = true;
       } else {
         clusters.push({
           anchorLogicalMinutes: event.logicalMinutes,
           hasAyunas: event.intakeCondition === "ayunas",
           hasConAlimentos: event.intakeCondition === "con_alimentos",
+          hasExactTime: event.exactTime,
           entries: [event.entry]
         });
       }
@@ -20240,192 +20545,446 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     };
   }
 
-  // src/core/ics.ts
-  var UTF8_ENCODER = new TextEncoder();
-
-  // src/core/codec.ts
-  var PREFIX_COMPRESSED = "KRS1:";
-  var PREFIX_RAW = "KRS0:";
-  var ENCODER = new TextEncoder();
-  var DECODER = new TextDecoder();
-  function bytesToBase64Url(bytes) {
-    let binary = "";
-    const chunkSize = 32768;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      const slice = bytes.subarray(i, i + chunkSize);
-      binary += String.fromCharCode(...slice);
+  // src/core/allergies.ts
+  var ALLERGY_FAMILY_RULES = [
+    {
+      id: "penicillin-beta-lactam",
+      allergyPattern: /\b(penicilina|penicillin|amoxicilina|ampicilina|beta[- ]?lactamic)/i,
+      highRiskDrugs: ["amoxicillin", "ampicillin", "penicillin", "amoxicillin-clavulanate"],
+      cautionDrugs: ["cephalexin", "ceftriaxone", "cefuroxime"],
+      highRiskNote: "pertenece a la familia de penicilinas/betalact\xE1micos",
+      cautionNote: "posible sensibilidad cruzada descrita en betalact\xE1micos"
+    },
+    {
+      id: "nsaid-salicylate",
+      allergyPattern: /\b(aspirina|aspirin|asa|aine|aines|nsaid|ibuprofeno|ibuprofen|naproxeno|naproxen|diclofenaco|diclofenac|ketorolaco|ketorolac|salicilato)/i,
+      highRiskDrugs: [
+        "aspirin",
+        "ibuprofen",
+        "naproxen",
+        "ketorolac",
+        "diclofenac",
+        "meloxicam",
+        "celecoxib",
+        "indomethacin",
+        "piroxicam"
+      ],
+      highRiskNote: "comparte grupo farmacol\xF3gico de AINEs / salicilatos"
+    },
+    {
+      id: "sulfonamide",
+      allergyPattern: /\b(sulfa|sulfas|sulfametoxazol|sulfamethoxazole|bactrim|sulfonamida)/i,
+      highRiskDrugs: ["sulfamethoxazole", "trimethoprim-sulfamethoxazole"],
+      cautionDrugs: ["furosemide", "hydrochlorothiazide", "chlorthalidone", "glyburide"],
+      highRiskNote: "contiene sulfonamida antimicrobiana",
+      cautionNote: "la etiqueta menciona precauci\xF3n en personas con sensibilidad previa a sulfas"
+    },
+    {
+      id: "pyrazolone-metamizole",
+      allergyPattern: /\b(dipirona|metamizol|metamizole|neo[- ]?melubrina)/i,
+      highRiskDrugs: ["metamizole"],
+      highRiskNote: "coincide con el principio activo reportado como alergia"
     }
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  ];
+  function stripDiacritics2(value) {
+    return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   }
-  function base64UrlToBytes(b64url) {
-    const normalized = b64url.replace(/-/g, "+").replace(/_/g, "/");
-    const padLen = (4 - normalized.length % 4) % 4;
-    const padded = normalized + "=".repeat(padLen);
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  }
-  async function transformBytes(input2, stream) {
-    const writer = stream.writable.getWriter();
-    const writePromise = writer.write(input2).then(() => writer.close());
-    const reader = stream.readable.getReader();
-    const chunks = [];
-    let totalLength = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        totalLength += value.byteLength;
+  function checkAllergyConflicts(allergies, medications) {
+    const cleanedAllergies = allergies.map((a) => a.trim()).filter(Boolean);
+    if (cleanedAllergies.length === 0 || medications.length === 0) return [];
+    const conflicts = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const allergy of cleanedAllergies) {
+      const allergyPlain = stripDiacritics2(allergy).toLowerCase();
+      const allergyKey = normalizeIngredientName(allergyPlain);
+      for (const med of medications) {
+        const medKey = normalizeIngredientName(
+          med.activeIngredientEn || med.activeIngredientEs || med.brandName
+        );
+        if (!medKey) continue;
+        const displayMed = med.brandName || med.activeIngredientEs || medKey;
+        let matched = null;
+        if (allergyKey && (medKey === allergyKey || medKey.includes(allergyKey))) {
+          matched = {
+            severity: "alta",
+            reason: `coincidencia directa con alergia declarada (${allergy})`
+          };
+        } else {
+          for (const rule of ALLERGY_FAMILY_RULES) {
+            if (!rule.allergyPattern.test(allergyPlain)) continue;
+            if (rule.highRiskDrugs.includes(medKey)) {
+              matched = { severity: "alta", reason: rule.highRiskNote };
+              break;
+            }
+            if (rule.cautionDrugs?.includes(medKey) && rule.cautionNote) {
+              matched = { severity: "moderada", reason: rule.cautionNote };
+              break;
+            }
+          }
+        }
+        if (!matched) continue;
+        const dedupId = `allergy-${allergyPlain}-${medKey}`;
+        if (seen.has(dedupId)) continue;
+        seen.add(dedupId);
+        conflicts.push({
+          id: dedupId,
+          allergy,
+          medicationId: med.id,
+          medicationName: displayMed,
+          ingredientEn: medKey,
+          severity: matched.severity,
+          reason: matched.reason,
+          summaryForDoctor: `Preguntar al m\xE9dico: Se registr\xF3 alergia a "${allergy}" y el medicamento ${displayMed} (${matched.reason}). Confirmar con su m\xE9dico antes de iniciar o continuar.`
+        });
       }
     }
-    await writePromise;
-    const output2 = new Uint8Array(totalLength);
-    let offset = 0;
-    for (const chunk of chunks) {
-      output2.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return output2;
-  }
-  async function encodePlanToken(plan) {
-    const validated = CarePlanSchema.parse(plan);
-    const utf8 = ENCODER.encode(JSON.stringify(validated));
-    if (typeof CompressionStream !== "undefined") {
-      const compressed = await transformBytes(
-        utf8,
-        new CompressionStream("deflate-raw")
-      );
-      return `${PREFIX_COMPRESSED}${bytesToBase64Url(compressed)}`;
-    }
-    return `${PREFIX_RAW}${bytesToBase64Url(utf8)}`;
-  }
-  async function decodePlanToken(token) {
-    const trimmed = token.trim();
-    if (!trimmed) {
-      throw new Error("El token o JSON de Kairos est\xE1 vac\xEDo.");
-    }
-    let jsonText;
-    if (trimmed.startsWith(PREFIX_COMPRESSED)) {
-      if (typeof DecompressionStream === "undefined") {
-        throw new Error("Este entorno no soporta descompresi\xF3n KRS1: (DecompressionStream ausente).");
-      }
-      const payload = trimmed.slice(PREFIX_COMPRESSED.length).trim();
-      const compressedBytes = base64UrlToBytes(payload);
-      const inflated = await transformBytes(
-        compressedBytes,
-        new DecompressionStream("deflate-raw")
-      );
-      jsonText = DECODER.decode(inflated);
-    } else if (trimmed.startsWith(PREFIX_RAW)) {
-      const payload = trimmed.slice(PREFIX_RAW.length).trim();
-      jsonText = DECODER.decode(base64UrlToBytes(payload));
-    } else if (trimmed.startsWith("{")) {
-      jsonText = trimmed;
-    } else {
-      throw new Error("Formato no reconocido: pegue un c\xF3digo KRS1:, KRS0: o un archivo JSON de Kairos.");
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(jsonText);
-    } catch {
-      throw new Error("El contenido del plan Kairos no es un JSON v\xE1lido.");
-    }
-    return CarePlanSchema.parse(parsed);
-  }
-
-  // src/core/paper-sheet.ts
-  function isPaperWeek(value) {
-    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-    const day = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
-    return day.getUTCDay() === 1 && day.toISOString().slice(0, 10) === value;
-  }
-  function currentPaperWeek(date5 = /* @__PURE__ */ new Date()) {
-    const monday = /* @__PURE__ */ new Date(0);
-    monday.setUTCFullYear(date5.getFullYear(), date5.getMonth(), date5.getDate());
-    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-    const value = monday.toISOString().slice(0, 10);
-    if (!isPaperWeek(value)) throw new RangeError("La fecha no corresponde a una semana v\xE1lida.");
-    return value;
-  }
-  function validateRevision(plan) {
-    const revision = CarePlanSchema.parse(plan);
-    if (new Set(revision.schedule.map((dose) => dose.id)).size !== revision.schedule.length) {
-      throw new Error("El plan contiene identificadores de horario repetidos.");
-    }
-    return revision;
-  }
-  function canonicalKeys(_key, value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-    const record2 = value;
-    return Object.fromEntries(Object.keys(record2).sort().map((key) => [key, record2[key]]));
-  }
-  async function referenceFor({ generatedAt: _generated, schedule, ...revision }) {
-    const crypto = globalThis.crypto;
-    if (!crypto?.subtle || typeof TextEncoder === "undefined") {
-      throw new Error("No se puede generar la referencia del plan en este entorno.");
-    }
-    const fixedSchedule = schedule.map(({ takenToday: _taken, ...dose }) => dose);
-    const json2 = JSON.stringify({ ...revision, schedule: fixedSchedule }, canonicalKeys);
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json2));
-    const prefix = new Uint8Array(digest, 0, 10);
-    const hex3 = Array.from(prefix, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return `KP1-${hex3.toUpperCase()}`;
-  }
-  async function getPaperPlanRef(plan) {
-    return referenceFor(validateRevision(plan));
-  }
-  async function createPaperSheet(plan, weekStart) {
-    if (!isPaperWeek(weekStart)) throw new Error("La semana debe comenzar un lunes v\xE1lido (AAAA-MM-DD).");
-    const revision = validateRevision(plan);
-    return {
-      planRef: await referenceFor(revision),
-      weekStart,
-      rows: revision.schedule.map(({ id: doseId, time: time3 }, index) => ({
-        id: `R${String(index + 1).padStart(2, "0")}`,
-        doseId,
-        time: time3
-      }))
-    };
-  }
-
-  // src/core/paper-record.ts
-  function hasOnlyFields(value, fields) {
-    return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key));
-  }
-  function parseWeeklyPaperRecord(value) {
-    const invalid = () => new Error("El resumen de papel no tiene el formato esperado.");
-    if (!hasOnlyFields(value, ["schema", "planRef", "weekStart", "rows"]) || value.schema !== "kairos.paper.v1" || typeof value.planRef !== "string" || !/^KP1-[0-9A-F]{20}$/.test(value.planRef) || typeof value.weekStart !== "string" || !isPaperWeek(value.weekStart) || !Array.isArray(value.rows) || !value.rows.length) throw invalid();
-    const rows = Array.from(value.rows, (row, index) => {
-      const id = `R${String(index + 1).padStart(2, "0")}`;
-      if (!hasOnlyFields(row, ["id", "marks"]) || row.id !== id || typeof row.marks !== "string" || row.marks.length !== 7 || !/^[01?]+$/.test(row.marks)) throw invalid();
-      return { id, marks: row.marks };
+    return conflicts.sort((a, b) => {
+      const rank = { alta: 0, moderada: 1, informativa: 2 };
+      return rank[a.severity] - rank[b.severity];
     });
-    return { schema: value.schema, planRef: value.planRef, weekStart: value.weekStart, rows };
   }
-  function verifyWeeklyPaperRecord(sheet, value) {
-    const record2 = parseWeeklyPaperRecord(value);
-    if (record2.planRef !== sheet.planRef || record2.weekStart !== sheet.weekStart) {
-      throw new Error("La hoja no corresponde al plan y la semana seleccionados.");
-    }
-    if (record2.rows.length !== sheet.rows.length || record2.rows.some((r, i) => r.id !== sheet.rows[i]?.id)) {
-      throw new Error("Las filas del resumen no corresponden a la hoja impresa.");
-    }
-    return record2;
+
+  // src/core/clinical-auditor.ts
+  var ABSORPTION_CONFLICTS_WITH_LEVOTHYROXINE = /* @__PURE__ */ new Set([
+    "omeprazole",
+    "esomeprazole",
+    "pantoprazole",
+    "lansoprazole",
+    "calcium carbonate",
+    "calcium",
+    "ferrous sulfate",
+    "iron"
+  ]);
+  var BISPHOSPHONATES = /* @__PURE__ */ new Set(["alendronate", "risedronate"]);
+  var FLUOROQUINOLONES = /* @__PURE__ */ new Set(["ciprofloxacin", "levofloxacin"]);
+  var CATION_SUPPLEMENTS = /* @__PURE__ */ new Set(["calcium carbonate", "calcium", "ferrous sulfate", "iron", "magnesium"]);
+  var DIURETICS = /* @__PURE__ */ new Set(["furosemide", "hydrochlorothiazide", "chlorthalidone"]);
+  var EVENING_STATINS = /* @__PURE__ */ new Set(["simvastatin", "lovastatin"]);
+  var CORTICOSTEROIDS = /* @__PURE__ */ new Set(["prednisone", "prednisolone", "dexamethasone"]);
+  var NSAIDS = /* @__PURE__ */ new Set([
+    "ibuprofen",
+    "naproxen",
+    "diclofenac",
+    "ketorolac",
+    "meloxicam",
+    "celecoxib",
+    "indomethacin",
+    "piroxicam"
+  ]);
+  function parseMinutes(hhmm) {
+    const [h, m] = hhmm.split(":").map((part) => Number.parseInt(part, 10));
+    return (h || 0) % 24 * 60 + (m || 0) % 60;
   }
-  function countPaperMarks(record2) {
-    let marked = 0, blank = 0, unknown2 = 0;
-    for (const row of record2.rows) {
-      for (const mark of row.marks) {
-        if (mark === "1") marked++;
-        else if (mark === "0") blank++;
-        else unknown2++;
+  function toLogical(mins) {
+    return mins < 300 ? mins + 1440 : mins;
+  }
+  function fromLogical(logical) {
+    const clock = (logical % 1440 + 1440) % 1440;
+    return `${String(Math.floor(clock / 60)).padStart(2, "0")}:${String(clock % 60).padStart(2, "0")}`;
+  }
+  function blockForLogical(logical) {
+    if (logical < 720) return "manana";
+    if (logical < 960) return "mediodia";
+    if (logical < 1170) return "tarde";
+    return "noche";
+  }
+  function cloneSchedule(schedule) {
+    return schedule.map((dose) => ({
+      ...dose,
+      medications: dose.medications.map((m) => ({ ...m }))
+    }));
+  }
+  function upsertEntryAtTime(schedule, entry, targetLogical) {
+    const targetTime = fromLogical(targetLogical);
+    const block = blockForLogical(targetLogical);
+    const existing = schedule.find((d) => d.time === targetTime);
+    if (existing) {
+      if (!existing.medications.some((m) => m.medicationId === entry.medicationId)) {
+        existing.medications.push(entry);
+      }
+      return schedule;
+    }
+    let baseId = `dose-${block}-${targetTime.replace(":", "")}`;
+    let idx = 2;
+    while (schedule.some((d) => d.id === baseId)) {
+      baseId = `dose-${block}-${targetTime.replace(":", "")}-adj${idx}`;
+      idx += 1;
+    }
+    schedule.push({
+      id: baseId,
+      time: targetTime,
+      block,
+      medications: [entry]
+    });
+    return schedule;
+  }
+  function moveEntryBetweenSlots(schedule, medId, fromDoseId, targetLogical, annotation) {
+    const next = [];
+    let moved = null;
+    for (const dose of schedule) {
+      if (dose.id === fromDoseId) {
+        const keep = [];
+        for (const m of dose.medications) {
+          if (m.medicationId === medId && !moved) {
+            moved = { ...m, instruction: annotation };
+          } else {
+            keep.push(m);
+          }
+        }
+        if (keep.length > 0) {
+          next.push({ ...dose, medications: keep });
+        }
+      } else {
+        next.push(dose);
       }
     }
-    return { marked, blank, unknown: unknown2, total: marked + blank + unknown2 };
+    if (moved) {
+      upsertEntryAtTime(next, moved, targetLogical);
+    }
+    return next.sort((a, b) => toLogical(parseMinutes(a.time)) - toLogical(parseMinutes(b.time)));
+  }
+  function auditAndResolveSchedule(medications, meals, interactions = [], allergyConflicts = []) {
+    const mutableMeds = [...medications];
+    const { schedule: initialSchedule, prnMedications } = buildSchedule(mutableMeds, meals);
+    const round1Schedule = cloneSchedule(initialSchedule);
+    let working = cloneSchedule(initialSchedule);
+    const vetoes = [];
+    const checksPassed = [];
+    const medKeyById = /* @__PURE__ */ new Map();
+    const medById = /* @__PURE__ */ new Map();
+    for (const med of mutableMeds) {
+      medById.set(med.id, med);
+      medKeyById.set(
+        med.id,
+        normalizeIngredientName(med.activeIngredientEn || med.activeIngredientEs || med.brandName)
+      );
+    }
+    const lunchLogical = toLogical(parseMinutes(meals.lunch));
+    const dinnerLogical = toLogical(parseMinutes(meals.dinner));
+    const levoDose = working.find(
+      (d) => d.medications.some((m) => medKeyById.get(m.medicationId) === "levothyroxine")
+    );
+    if (levoDose) {
+      const levoTime = toLogical(parseMinutes(levoDose.time));
+      const snapshot = cloneSchedule(working);
+      for (const dose of snapshot) {
+        const doseTime = toLogical(parseMinutes(dose.time));
+        for (const entry of dose.medications) {
+          const key = medKeyById.get(entry.medicationId) ?? "";
+          if (!ABSORPTION_CONFLICTS_WITH_LEVOTHYROXINE.has(key)) continue;
+          if (Math.abs(doseTime - levoTime) < 240) {
+            const targetLogical = Math.max(levoTime + 240, lunchLogical - 45);
+            const adjustedTime = fromLogical(targetLogical);
+            const medName = entry.name;
+            vetoes.push({
+              id: `veto-absorption-${entry.medicationId}`,
+              rule: "absorption_spacing",
+              severity: "alta",
+              reason: `Levotiroxina y ${medName} coincidieron a las ${dose.time} (< 4 h de separaci\xF3n puede reducir absorci\xF3n).`,
+              resolution: `${medName} movido autom\xE1ticamente a las ${adjustedTime} (\u2265 4 h despu\xE9s de Levotiroxina).`,
+              affectedMedIds: [entry.medicationId],
+              originalTime: dose.time,
+              adjustedTime
+            });
+            working = moveEntryBetweenSlots(
+              working,
+              entry.medicationId,
+              dose.id,
+              targetLogical,
+              `Separado \u22654 h de Levotiroxina (${fromLogical(targetLogical)} \xB7 consultar horario con m\xE9dico)`
+            );
+          }
+        }
+      }
+    }
+    const quinoloneDose = working.find(
+      (d) => d.medications.some((m) => FLUOROQUINOLONES.has(medKeyById.get(m.medicationId) ?? ""))
+    );
+    if (quinoloneDose) {
+      const qTime = toLogical(parseMinutes(quinoloneDose.time));
+      const snapshot = cloneSchedule(working);
+      for (const dose of snapshot) {
+        const doseTime = toLogical(parseMinutes(dose.time));
+        for (const entry of dose.medications) {
+          const key = medKeyById.get(entry.medicationId) ?? "";
+          if (!CATION_SUPPLEMENTS.has(key)) continue;
+          if (Math.abs(doseTime - qTime) < 180) {
+            const targetLogical = Math.min(qTime + 240, dinnerLogical);
+            const adjustedTime = fromLogical(targetLogical);
+            vetoes.push({
+              id: `veto-chelation-${entry.medicationId}`,
+              rule: "absorption_spacing",
+              severity: "alta",
+              reason: `Antibi\xF3tico quinolona y ${entry.name} quedaron juntos a las ${dose.time} (riesgo de quelaci\xF3n).`,
+              resolution: `${entry.name} separado autom\xE1ticamente a las ${adjustedTime}.`,
+              affectedMedIds: [entry.medicationId],
+              originalTime: dose.time,
+              adjustedTime
+            });
+            working = moveEntryBetweenSlots(
+              working,
+              entry.medicationId,
+              dose.id,
+              targetLogical,
+              `Separado de antibi\xF3tico por absorci\xF3n`
+            );
+          }
+        }
+      }
+    }
+    const snapshotForDiuretic = cloneSchedule(working);
+    const breakfastLogical = toLogical(parseMinutes(meals.breakfast));
+    const morningSafeLogical = breakfastLogical + 60;
+    for (const dose of snapshotForDiuretic) {
+      const doseTime = toLogical(parseMinutes(dose.time));
+      if (doseTime < 1140) continue;
+      for (const entry of dose.medications) {
+        const key = medKeyById.get(entry.medicationId) ?? "";
+        const medObj = medById.get(entry.medicationId);
+        if (!DIURETICS.has(key) || medObj && medObj.timesPerDay > 1) continue;
+        const adjustedTime = fromLogical(morningSafeLogical);
+        vetoes.push({
+          id: `veto-diuretic-${entry.medicationId}`,
+          rule: "nocturnal_diuretic",
+          severity: "moderada",
+          reason: `Diur\xE9tico (${entry.name}) qued\xF3 en bloque nocturno (${dose.time}); aumenta riesgo de levantarse de noche.`,
+          resolution: `${entry.name} reubicado en horario diurno (${adjustedTime}).`,
+          affectedMedIds: [entry.medicationId],
+          originalTime: dose.time,
+          adjustedTime
+        });
+        working = moveEntryBetweenSlots(
+          working,
+          entry.medicationId,
+          dose.id,
+          morningSafeLogical,
+          "Horario diurno sugerido (revisar con m\xE9dico)"
+        );
+      }
+    }
+    const bisDose = working.find(
+      (d) => d.medications.some((m) => BISPHOSPHONATES.has(medKeyById.get(m.medicationId) ?? ""))
+    );
+    if (bisDose) {
+      const bisTime = toLogical(parseMinutes(bisDose.time));
+      const snapshotBis = cloneSchedule(working);
+      for (const dose of snapshotBis) {
+        const doseTime = toLogical(parseMinutes(dose.time));
+        for (const entry of dose.medications) {
+          const key = medKeyById.get(entry.medicationId) ?? "";
+          if (!CATION_SUPPLEMENTS.has(key)) continue;
+          if (Math.abs(doseTime - bisTime) < 120) {
+            const targetLogical = Math.max(bisTime + 120, lunchLogical);
+            const adjustedTime = fromLogical(targetLogical);
+            vetoes.push({
+              id: `veto-bisphosphonate-${entry.medicationId}`,
+              rule: "absorption_spacing",
+              severity: "alta",
+              reason: `Bisfosfonato y ${entry.name} quedaron juntos a las ${dose.time} (minerales bloquean su absorci\xF3n).`,
+              resolution: `${entry.name} separado autom\xE1ticamente a las ${adjustedTime}.`,
+              affectedMedIds: [entry.medicationId],
+              originalTime: dose.time,
+              adjustedTime
+            });
+            working = moveEntryBetweenSlots(
+              working,
+              entry.medicationId,
+              dose.id,
+              targetLogical,
+              `Separado \u22652 h de bisfosfonato (${adjustedTime})`
+            );
+          }
+        }
+      }
+    }
+    const snapshotStatin = cloneSchedule(working);
+    const eveningStatinLogical = Math.max(dinnerLogical, toLogical(parseMinutes(meals.bedtime)) - 15);
+    for (const dose of snapshotStatin) {
+      const doseTime = toLogical(parseMinutes(dose.time));
+      if (doseTime >= 1020) continue;
+      for (const entry of dose.medications) {
+        const key = medKeyById.get(entry.medicationId) ?? "";
+        const medObj = medById.get(entry.medicationId);
+        if (!EVENING_STATINS.has(key) || medObj && medObj.timesPerDay > 1) continue;
+        const adjustedTime = fromLogical(eveningStatinLogical);
+        vetoes.push({
+          id: `veto-statin-${entry.medicationId}`,
+          rule: "evening_statin",
+          severity: "moderada",
+          reason: `${entry.name} qued\xF3 en horario matutino (${dose.time}); las estatinas de acci\xF3n corta act\xFAan mejor por la noche.`,
+          resolution: `${entry.name} movido al bloque nocturno (${adjustedTime}).`,
+          affectedMedIds: [entry.medicationId],
+          originalTime: dose.time,
+          adjustedTime
+        });
+        working = moveEntryBetweenSlots(
+          working,
+          entry.medicationId,
+          dose.id,
+          eveningStatinLogical,
+          "Toma nocturna sugerida (consultar con m\xE9dico)"
+        );
+      }
+    }
+    const snapshotSteroid = cloneSchedule(working);
+    for (const dose of snapshotSteroid) {
+      const doseTime = toLogical(parseMinutes(dose.time));
+      if (doseTime < 1020) continue;
+      for (const entry of dose.medications) {
+        const key = medKeyById.get(entry.medicationId) ?? "";
+        const medObj = medById.get(entry.medicationId);
+        if (!CORTICOSTEROIDS.has(key) || medObj && medObj.timesPerDay > 1) continue;
+        const adjustedTime = fromLogical(breakfastLogical);
+        vetoes.push({
+          id: `veto-corticosteroid-${entry.medicationId}`,
+          rule: "morning_corticosteroid",
+          severity: "moderada",
+          reason: `Corticoide (${entry.name}) qued\xF3 en la tarde/noche (${dose.time}); puede alterar el sue\xF1o.`,
+          resolution: `${entry.name} reubicado con el desayuno (${adjustedTime}).`,
+          affectedMedIds: [entry.medicationId],
+          originalTime: dose.time,
+          adjustedTime
+        });
+        working = moveEntryBetweenSlots(
+          working,
+          entry.medicationId,
+          dose.id,
+          breakfastLogical,
+          "Con desayuno para cuidar el descanso (consultar con m\xE9dico)"
+        );
+      }
+    }
+    const activeNsaids = mutableMeds.filter(
+      (m) => NSAIDS.has(normalizeIngredientName(m.activeIngredientEn || m.activeIngredientEs || m.brandName))
+    );
+    if (activeNsaids.length >= 2) {
+      checksPassed.push(
+        `Preguntar al m\xE9dico: Se detectaron ${activeNsaids.length} AINEs (${activeNsaids.map((m) => m.brandName).join(", ")}). Confirmar si ambos deben mantenerse.`
+      );
+    }
+    if (allergyConflicts.length > 0) {
+      checksPassed.push(
+        ...allergyConflicts.map((c) => c.summaryForDoctor)
+      );
+    } else {
+      checksPassed.push("Sin coincidencias directas en tabla determinista de alergias.");
+    }
+    if (vetoes.length === 0) {
+      checksPassed.push("Separaci\xF3n ayunas vs alimentos y ventanas de absorci\xF3n verificadas.");
+    }
+    if (interactions.length > 0) {
+      checksPassed.push(`${interactions.length} hallazgo(s) openFDA adjuntados para consulta m\xE9dica.`);
+    }
+    return {
+      round1Schedule,
+      finalSchedule: working,
+      prnMedications,
+      vetoes,
+      checksPassed,
+      wasReplanned: vetoes.some(
+        (v) => v.rule === "absorption_spacing" || v.rule === "nocturnal_diuretic" || v.rule === "evening_statin" || v.rule === "morning_corticosteroid"
+      )
+    };
   }
 
   // src/core/openfda-snapshot.json
@@ -21393,6 +21952,801 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     };
   }
 
+  // src/brand.ts
+  var PRODUCT_NAME = "KairosBy";
+  var defaultDisplayDisclaimer = CLINICAL_DISCLAIMER.replace(/^Kairos\b/, PRODUCT_NAME);
+  function displayDisclaimer(stored) {
+    return !stored || stored === CLINICAL_DISCLAIMER ? defaultDisplayDisclaimer : stored;
+  }
+
+  // src/core/ics.ts
+  var UTF8_ENCODER = new TextEncoder();
+
+  // src/core/notifications.ts
+  var DEFAULT_REMINDER_PREFERENCE = {
+    enabled: true,
+    leadMinutes: 10,
+    notifyAtExactTime: true
+  };
+  function clampText(value, maxLen) {
+    const cleaned = value.replace(/\s+/g, " ").trim();
+    if (cleaned.length <= maxLen) return cleaned;
+    return maxLen <= 1 ? cleaned.slice(0, maxLen) : `${cleaned.slice(0, maxLen - 1).trimEnd()}\u2026`;
+  }
+  function parseMinutes2(hhmm) {
+    const [h, m] = hhmm.split(":").map((part) => Number.parseInt(part, 10));
+    return ((h || 0) % 24 + 24) % 24 * 60 + ((m || 0) % 60 + 60) % 60;
+  }
+  function localDateKey(date5) {
+    const yyyy = date5.getFullYear();
+    const mm = String(date5.getMonth() + 1).padStart(2, "0");
+    const dd = String(date5.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  function doseSummaryText(dose) {
+    const meds = dose.medications.map((m) => `${m.name} ${m.dosage}`).join(" \xB7 ");
+    const firstNote = dose.medications[0]?.instruction;
+    return firstNote ? `${meds} \u2014 ${firstNote}` : meds;
+  }
+  function isWithinQuietHours(minuteOfDay, pref) {
+    if (!pref.quietStart || !pref.quietEnd) return false;
+    const start = parseMinutes2(pref.quietStart);
+    const end = parseMinutes2(pref.quietEnd);
+    if (start === end) return false;
+    if (start < end) return minuteOfDay >= start && minuteOfDay < end;
+    return minuteOfDay >= start || minuteOfDay < end;
+  }
+  function formatDoseNotification(plan, dose, triggerKind, leadMinutes, dateKey, fireAt) {
+    const blockLabel = BLOCK_LABELS[dose.block] ?? dose.block;
+    const prefix = triggerKind === "upcoming" && leadMinutes > 0 ? `En ${leadMinutes} min (${dose.time})` : `Hora de toma (${dose.time})`;
+    const title = clampText(`${PRODUCT_NAME} \xB7 ${prefix} \xB7 ${blockLabel}`, 80);
+    const body = clampText(`${plan.patient.name}: ${doseSummaryText(dose)}`, 240);
+    return {
+      key: `${dateKey}:${dose.id}:${triggerKind}:${leadMinutes}`,
+      doseId: dose.id,
+      title,
+      body,
+      fireAt,
+      triggerKind,
+      time: dose.time,
+      block: dose.block
+    };
+  }
+  function buildUpcomingNotifications(plan, takenMap, pref = DEFAULT_REMINDER_PREFERENCE, now = /* @__PURE__ */ new Date()) {
+    if (!pref.enabled || plan.schedule.length === 0) return [];
+    const dateKey = localDateKey(now);
+    const out = [];
+    for (const dose of plan.schedule) {
+      if (takenMap[dose.id]) continue;
+      const doseMinutes = parseMinutes2(dose.time);
+      const doseDate = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        Math.floor(doseMinutes / 60),
+        doseMinutes % 60,
+        0,
+        0
+      );
+      if (pref.leadMinutes > 0) {
+        const fireAt = new Date(doseDate.getTime() - pref.leadMinutes * 6e4);
+        if (fireAt.getTime() >= now.getTime() - 6e4 && !isWithinQuietHours((doseMinutes - pref.leadMinutes + 1440) % 1440, pref)) {
+          out.push(formatDoseNotification(plan, dose, "upcoming", pref.leadMinutes, dateKey, fireAt));
+        }
+      }
+      if (pref.notifyAtExactTime) {
+        if (doseDate.getTime() >= now.getTime() - 12e4 && !isWithinQuietHours(doseMinutes, pref)) {
+          out.push(formatDoseNotification(plan, dose, "due", 0, dateKey, doseDate));
+        }
+      }
+    }
+    return out.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
+  }
+  function findDueNotificationTriggers(plan, takenMap, sentKeys, pref = DEFAULT_REMINDER_PREFERENCE, now = /* @__PURE__ */ new Date()) {
+    if (!pref.enabled || plan.schedule.length === 0) return [];
+    const hasSent = (key) => sentKeys instanceof Set ? sentKeys.has(key) : Boolean(sentKeys[key]);
+    const nowMs = now.getTime();
+    const candidates = buildUpcomingNotifications(plan, takenMap, pref, now);
+    const due = [];
+    for (const item of candidates) {
+      if (hasSent(item.key)) continue;
+      const diffMs = nowMs - item.fireAt.getTime();
+      if (diffMs >= 0 && diffMs <= 12e4) {
+        due.push(item);
+      }
+    }
+    return due;
+  }
+  function buildFamilyShareMessage(plan, options) {
+    const lines = [
+      `*${PRODUCT_NAME} \xB7 Horario de medicaci\xF3n para ${plan.patient.name}*`
+    ];
+    if (options?.planRef) {
+      lines.push(`Referencia de hoja: ${options.planRef}`);
+    }
+    if (plan.patient.allergies.length > 0) {
+      lines.push(`Alergias: ${plan.patient.allergies.join(", ")}`);
+    }
+    lines.push("");
+    for (const dose of plan.schedule) {
+      const medsText = dose.medications.map((m) => `${m.name} ${m.dosage} (${m.instruction})`).join(" + ");
+      lines.push(`\u2022 ${dose.time} (${BLOCK_LABELS[dose.block]}): ${medsText}`);
+    }
+    if (plan.prnMedications && plan.prnMedications.length > 0) {
+      lines.push(
+        `\u2022 Solo si se necesita: ${plan.prnMedications.map((m) => `${m.brandName} ${m.dosage}`).join(", ")}`
+      );
+    }
+    if (options?.includeAlerts !== false && plan.interactions.length > 0) {
+      lines.push("");
+      lines.push("Puntos para preguntar al m\xE9dico:");
+      for (const alert of plan.interactions.slice(0, 2)) {
+        lines.push(`- ${alert.summaryForDoctor}`);
+      }
+    }
+    lines.push("");
+    lines.push(displayDisclaimer(plan.disclaimer));
+    return lines.join("\n");
+  }
+
+  // src/core/codec.ts
+  var PREFIX_COMPRESSED = "KRS1:";
+  var PREFIX_RAW = "KRS0:";
+  var ENCODER = new TextEncoder();
+  var DECODER = new TextDecoder();
+  function bytesToBase64Url(bytes) {
+    let binary = "";
+    const chunkSize = 32768;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...slice);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function base64UrlToBytes(b64url) {
+    const normalized = b64url.replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - normalized.length % 4) % 4;
+    const padded = normalized + "=".repeat(padLen);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+  async function transformBytes(input2, stream) {
+    const writer = stream.writable.getWriter();
+    const writePromise = writer.write(input2).then(() => writer.close());
+    const reader = stream.readable.getReader();
+    const chunks = [];
+    let totalLength = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        totalLength += value.byteLength;
+      }
+    }
+    await writePromise;
+    const output2 = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      output2.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return output2;
+  }
+  async function encodePlanToken(plan) {
+    const validated = CarePlanSchema.parse(plan);
+    const utf8 = ENCODER.encode(JSON.stringify(validated));
+    if (typeof CompressionStream !== "undefined") {
+      const compressed = await transformBytes(
+        utf8,
+        new CompressionStream("deflate-raw")
+      );
+      return `${PREFIX_COMPRESSED}${bytesToBase64Url(compressed)}`;
+    }
+    return `${PREFIX_RAW}${bytesToBase64Url(utf8)}`;
+  }
+  async function decodePlanToken(token) {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      throw new Error(`El token o JSON de ${PRODUCT_NAME} est\xE1 vac\xEDo.`);
+    }
+    let jsonText;
+    if (trimmed.startsWith(PREFIX_COMPRESSED)) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("Este entorno no soporta descompresi\xF3n KRS1: (DecompressionStream ausente).");
+      }
+      const payload = trimmed.slice(PREFIX_COMPRESSED.length).trim();
+      const compressedBytes = base64UrlToBytes(payload);
+      const inflated = await transformBytes(
+        compressedBytes,
+        new DecompressionStream("deflate-raw")
+      );
+      jsonText = DECODER.decode(inflated);
+    } else if (trimmed.startsWith(PREFIX_RAW)) {
+      const payload = trimmed.slice(PREFIX_RAW.length).trim();
+      jsonText = DECODER.decode(base64UrlToBytes(payload));
+    } else if (trimmed.startsWith("{")) {
+      jsonText = trimmed;
+    } else {
+      throw new Error(`Formato no reconocido: pegue un c\xF3digo KRS1:, KRS0: o un archivo JSON de ${PRODUCT_NAME}.`);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      throw new Error(`El contenido del plan ${PRODUCT_NAME} no es un JSON v\xE1lido.`);
+    }
+    return CarePlanSchema.parse(parsed);
+  }
+
+  // src/core/paper-sheet.ts
+  function isPaperWeek(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const day = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
+    return day.getUTCDay() === 1 && day.toISOString().slice(0, 10) === value;
+  }
+  function currentPaperWeek(date5 = /* @__PURE__ */ new Date()) {
+    const monday = /* @__PURE__ */ new Date(0);
+    monday.setUTCFullYear(date5.getFullYear(), date5.getMonth(), date5.getDate());
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    const value = monday.toISOString().slice(0, 10);
+    if (!isPaperWeek(value)) throw new RangeError("La fecha no corresponde a una semana v\xE1lida.");
+    return value;
+  }
+  function validateRevision(plan) {
+    const revision = CarePlanSchema.parse(plan);
+    if (new Set(revision.schedule.map((dose) => dose.id)).size !== revision.schedule.length) {
+      throw new Error("El plan contiene identificadores de horario repetidos.");
+    }
+    return revision;
+  }
+  function canonicalKeys(_key, value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const record2 = value;
+    return Object.fromEntries(Object.keys(record2).sort().map((key) => [key, record2[key]]));
+  }
+  async function referenceFor({ generatedAt: _generated, schedule, ...revision }) {
+    const crypto = globalThis.crypto;
+    if (!crypto?.subtle || typeof TextEncoder === "undefined") {
+      throw new Error("No se puede generar la referencia del plan en este entorno.");
+    }
+    const fixedSchedule = schedule.map(({ takenToday: _taken, ...dose }) => dose);
+    const json2 = JSON.stringify({ ...revision, schedule: fixedSchedule }, canonicalKeys);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json2));
+    const prefix = new Uint8Array(digest, 0, 10);
+    const hex3 = Array.from(prefix, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `KP1-${hex3.toUpperCase()}`;
+  }
+  async function getPaperPlanRef(plan) {
+    return referenceFor(validateRevision(plan));
+  }
+  async function createPaperSheet(plan, weekStart) {
+    if (!isPaperWeek(weekStart)) throw new Error("La semana debe comenzar un lunes v\xE1lido (AAAA-MM-DD).");
+    const revision = validateRevision(plan);
+    return {
+      planRef: await referenceFor(revision),
+      weekStart,
+      rows: revision.schedule.map(({ id: doseId, time: time3 }, index) => ({
+        id: `R${String(index + 1).padStart(2, "0")}`,
+        doseId,
+        time: time3
+      }))
+    };
+  }
+
+  // src/core/paper-record.ts
+  function hasOnlyFields(value, fields) {
+    return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key));
+  }
+  function parseWeeklyPaperRecord(value) {
+    const invalid = () => new Error("El resumen de papel no tiene el formato esperado.");
+    if (!hasOnlyFields(value, ["schema", "planRef", "weekStart", "rows"]) || value.schema !== "kairos.paper.v1" || typeof value.planRef !== "string" || !/^KP1-[0-9A-F]{20}$/.test(value.planRef) || typeof value.weekStart !== "string" || !isPaperWeek(value.weekStart) || !Array.isArray(value.rows) || !value.rows.length) throw invalid();
+    const rows = Array.from(value.rows, (row, index) => {
+      const id = `R${String(index + 1).padStart(2, "0")}`;
+      if (!hasOnlyFields(row, ["id", "marks"]) || row.id !== id || typeof row.marks !== "string" || row.marks.length !== 7 || !/^[01?]+$/.test(row.marks)) throw invalid();
+      return { id, marks: row.marks };
+    });
+    return { schema: value.schema, planRef: value.planRef, weekStart: value.weekStart, rows };
+  }
+  function verifyWeeklyPaperRecord(sheet, value) {
+    const record2 = parseWeeklyPaperRecord(value);
+    if (record2.planRef !== sheet.planRef || record2.weekStart !== sheet.weekStart) {
+      throw new Error("La hoja no corresponde al plan y la semana seleccionados.");
+    }
+    if (record2.rows.length !== sheet.rows.length || record2.rows.some((r, i) => r.id !== sheet.rows[i]?.id)) {
+      throw new Error("Las filas del resumen no corresponden a la hoja impresa.");
+    }
+    return record2;
+  }
+  function countPaperMarks(record2) {
+    let marked = 0, blank = 0, unknown2 = 0;
+    for (const row of record2.rows) {
+      for (const mark of row.marks) {
+        if (mark === "1") marked++;
+        else if (mark === "0") blank++;
+        else unknown2++;
+      }
+    }
+    return { marked, blank, unknown: unknown2, total: marked + blank + unknown2 };
+  }
+  function diffWeeklyPaperRecords(previous, next) {
+    if (!previous) {
+      const changedCells2 = [];
+      for (const row of next.rows) {
+        for (let d = 0; d < 7; d += 1) {
+          changedCells2.push({ rowId: row.id, dayIndex: d, from: "", to: row.marks[d] ?? "?" });
+        }
+      }
+      return { unchanged: false, changedCells: changedCells2 };
+    }
+    const changedCells = [];
+    for (let i = 0; i < next.rows.length; i += 1) {
+      const nextRow = next.rows[i];
+      const prevMarks = previous.rows[i]?.marks ?? "???????";
+      for (let d = 0; d < 7; d += 1) {
+        const from = prevMarks[d] ?? "?";
+        const to = nextRow.marks[d] ?? "?";
+        if (from !== to) {
+          changedCells.push({ rowId: nextRow.id, dayIndex: d, from, to });
+        }
+      }
+    }
+    return { unchanged: changedCells.length === 0, changedCells };
+  }
+
+  // src/core/paper-image.ts
+  var DAY_SHORT = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"];
+  var FIRST_DAY_U = (597.8 - 24) / 744;
+  var LAST_DAY_U = (749.8 - 24) / 744;
+  var DAY_PITCH_U = (LAST_DAY_U - FIRST_DAY_U) / 6;
+  function inside(image, p) {
+    return p.x >= 0 && p.x < image.width && p.y >= 0 && p.y < image.height;
+  }
+  function lumaAt(image, x, y) {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    if (rx < 0 || rx >= image.width || ry < 0 || ry >= image.height) return NaN;
+    const i = (ry * image.width + rx) * 4;
+    const rgba = image.data;
+    if ((rgba[i + 3] ?? 255) < 245) return NaN;
+    return rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114;
+  }
+  function inspect(image, center, pitch, ux, uy) {
+    const missing = { center, mark: "?", visible: false };
+    const light = (u, v) => {
+      const x = Math.round(center.x + ux * u - uy * v);
+      const y = Math.round(center.y + uy * u + ux * v);
+      if (!inside(image, { x, y })) return NaN;
+      const i = (y * image.width + x) * 4;
+      const rgba = image.data;
+      return rgba[i + 3] < 245 ? NaN : rgba[i] * 0.299 + rgba[i + 1] * 0.587 + rgba[i + 2] * 0.114;
+    };
+    const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const radii = [];
+    let paper = 255;
+    for (const [du, dv] of sides) {
+      const across = (radius, t) => light(du * radius - dv * t, dv * radius + du * t);
+      const offsets = [-0.16, -0.08, 0, 0.08, 0.16].map((t) => t * pitch);
+      const outside = offsets.map((t) => across(0.47 * pitch, t));
+      const background = Math.min(...outside);
+      if (!(background >= 145)) return missing;
+      paper = Math.min(paper, background);
+      let edge = Math.ceil(0.2 * pitch);
+      while (edge <= 0.44 * pitch && offsets.filter((t) => across(edge, t) < background * 0.65).length < 4) {
+        edge += 1;
+      }
+      if (edge > 0.44 * pitch) return missing;
+      radii.push(edge - 1);
+    }
+    const [left, right, top, bottom] = radii;
+    const fringe = (lo, hi, sample) => {
+      let min = Infinity;
+      let max = -Infinity;
+      for (let t = lo + 1; t < hi; t++) {
+        const value = sample(t, 0);
+        if (!(value >= paper * 0.65) || !(sample(t, 1) < paper * 0.65)) return paper;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
+      return Number.isFinite(min) && max - min <= 4 ? (min + max) / 2 : paper;
+    };
+    const leftTint = fringe(-top, bottom, (v, d) => light(-left - d, v));
+    const rightTint = fringe(-top, bottom, (v, d) => light(right + d, v));
+    const topTint = fringe(-left, right, (u, d) => light(u, -top - d));
+    const bottomTint = fringe(-left, right, (u, d) => light(u, bottom + d));
+    let ink = 0;
+    let shade = 0;
+    let area = 0;
+    for (let v = -top; v <= bottom; v++) {
+      for (let u = -left; u <= right; u++) {
+        const luma = light(u, v);
+        if (!Number.isFinite(luma)) return missing;
+        area += 1;
+        if (luma >= paper * 0.9) continue;
+        const horizontal = u === -left ? leftTint : u === right ? rightTint : paper;
+        const vertical = v === -top ? topTint : v === bottom ? bottomTint : paper;
+        if (luma >= horizontal + vertical - paper - 4 && luma <= Math.min(horizontal, vertical) + 4) {
+          continue;
+        }
+        shade += 1;
+        if (luma < paper * 0.5) ink += 1;
+      }
+    }
+    const mark = shade === 0 ? "0" : ink >= Math.max(3, area * 0.025) && shade < area * 0.6 ? "1" : "?";
+    return { center, mark, visible: true };
+  }
+  function readPaperRow(image, first, last) {
+    const dx = last.x - first.x;
+    const dy = last.y - first.y;
+    const length = Math.hypot(dx, dy);
+    if (!inside(image, first) || !inside(image, last) || dx <= 0 || Math.abs(dy) > dx * 0.4 || length / 6 < 12) {
+      throw new Error(
+        "Se\xF1ala primero el lunes y despu\xE9s el domingo de la misma fila, de izquierda a derecha. Si no se distinguen, toma otra foto."
+      );
+    }
+    return Array.from(
+      { length: 7 },
+      (_, day) => inspect(
+        image,
+        { x: first.x + dx * day / 6, y: first.y + dy * day / 6 },
+        length / 6,
+        dx / length,
+        dy / length
+      )
+    );
+  }
+  function scoreBullseye(image, cx, cy, r) {
+    const centerLuma = lumaAt(image, cx, cy);
+    if (!Number.isFinite(centerLuma) || centerLuma > 120) return -1;
+    const ringSample = (radius) => {
+      let sum = 0;
+      let count = 0;
+      for (let a = 0; a < 8; a += 1) {
+        const ang = a * Math.PI / 4;
+        const v = lumaAt(image, cx + Math.cos(ang) * radius, cy + Math.sin(ang) * radius);
+        if (!Number.isFinite(v)) return NaN;
+        sum += v;
+        count += 1;
+      }
+      return count > 0 ? sum / count : NaN;
+    };
+    const innerRing = ringSample(r * 0.48);
+    const outerRing = ringSample(r * 0.85);
+    const outsideBg = ringSample(r * 1.25);
+    if (!Number.isFinite(innerRing) || !Number.isFinite(outerRing) || !Number.isFinite(outsideBg)) {
+      return -1;
+    }
+    const contrastInner = innerRing - centerLuma;
+    const contrastOuter = innerRing - outerRing;
+    const contrastOutside = outsideBg - outerRing;
+    if (contrastInner < 45 || contrastOuter < 40 || contrastOutside < 35) return -1;
+    return contrastInner + contrastOuter + contrastOutside;
+  }
+  function findBestFiducialInBox(image, x0, y0, x1, y1, radii) {
+    let best = null;
+    const minR = Math.max(5, Math.min(...radii));
+    const step = Math.max(2, Math.floor(minR * 0.45));
+    for (const r of radii) {
+      for (let y = Math.max(r + 2, y0); y <= Math.min(image.height - r - 3, y1); y += step) {
+        for (let x = Math.max(r + 2, x0); x <= Math.min(image.width - r - 3, x1); x += step) {
+          const s = scoreBullseye(image, x, y, r);
+          if (s > 0 && (!best || s > best.score)) {
+            best = { point: { x, y }, radius: r, score: s };
+          }
+        }
+      }
+    }
+    if (!best) return null;
+    const { point, radius } = best;
+    let refined = best;
+    for (let dy = -step; dy <= step; dy += 1) {
+      for (let dx = -step; dx <= step; dx += 1) {
+        const s = scoreBullseye(image, point.x + dx, point.y + dy, radius);
+        if (s > refined.score) {
+          refined = { point: { x: point.x + dx, y: point.y + dy }, radius, score: s };
+        }
+      }
+    }
+    return refined;
+  }
+  function locateSheetFiducials(image) {
+    if (image.width < 200 || image.height < 140) return null;
+    const expectedR = Math.max(5, Math.round(image.width / 792 * 8));
+    const radii = Array.from(
+      /* @__PURE__ */ new Set([
+        Math.max(4, Math.round(expectedR * 0.65)),
+        expectedR,
+        Math.round(expectedR * 1.3)
+      ])
+    );
+    const qW = Math.floor(image.width * 0.28);
+    const qH = Math.floor(image.height * 0.32);
+    const tl = findBestFiducialInBox(image, 0, 0, qW, qH, radii);
+    const tr = findBestFiducialInBox(image, image.width - qW, 0, image.width - 1, qH, radii);
+    const bl = findBestFiducialInBox(image, 0, image.height - qH, qW, image.height - 1, radii);
+    const br = findBestFiducialInBox(
+      image,
+      image.width - qW,
+      image.height - qH,
+      image.width - 1,
+      image.height - 1,
+      radii
+    );
+    if (!tl || !tr || !bl || !br) return null;
+    const topWidth = tr.point.x - tl.point.x;
+    const bottomWidth = br.point.x - bl.point.x;
+    const leftHeight = bl.point.y - tl.point.y;
+    const rightHeight = br.point.y - tr.point.y;
+    if (topWidth < image.width * 0.35 || bottomWidth < image.width * 0.35 || leftHeight < image.height * 0.35 || rightHeight < image.height * 0.35) {
+      return null;
+    }
+    return {
+      topLeft: tl.point,
+      topRight: tr.point,
+      bottomLeft: bl.point,
+      bottomRight: br.point,
+      markerRadiusPx: (tl.radius + tr.radius + bl.radius + br.radius) / 4
+    };
+  }
+  function mapQuadPoint(quad, u, v) {
+    const topX = quad.topLeft.x + (quad.topRight.x - quad.topLeft.x) * u;
+    const topY = quad.topLeft.y + (quad.topRight.y - quad.topLeft.y) * u;
+    const botX = quad.bottomLeft.x + (quad.bottomRight.x - quad.bottomLeft.x) * u;
+    const botY = quad.bottomLeft.y + (quad.bottomRight.y - quad.bottomLeft.y) * u;
+    return {
+      x: topX + (botX - topX) * v,
+      y: topY + (botY - topY) * v
+    };
+  }
+  function locateRowVs(image, quad, expectedRowCount, pitchPx, ux, uy) {
+    const hits = [];
+    for (let v = 0.22; v <= 0.82; v += 4e-3) {
+      const pLu = mapQuadPoint(quad, FIRST_DAY_U, v);
+      const pDo = mapQuadPoint(quad, LAST_DAY_U, v);
+      const luCell = inspect(image, pLu, pitchPx, ux, uy);
+      if (!luCell.visible) continue;
+      const doCell = inspect(image, pDo, pitchPx, ux, uy);
+      if (doCell.visible) hits.push(v);
+    }
+    if (hits.length === 0) return [];
+    const clusters = [[hits[0]]];
+    for (let i = 1; i < hits.length; i += 1) {
+      const curr = hits[i];
+      const lastCluster = clusters[clusters.length - 1];
+      if (curr - lastCluster[lastCluster.length - 1] <= 0.025) {
+        lastCluster.push(curr);
+      } else {
+        clusters.push([curr]);
+      }
+    }
+    const centers = clusters.map((c) => c[Math.floor(c.length / 2)]);
+    if (centers.length === expectedRowCount) return centers;
+    if (centers.length > expectedRowCount) {
+      return centers.slice(0, expectedRowCount);
+    }
+    return centers;
+  }
+  function sampleSheetFromFiducials(image, sheet, quad) {
+    const topDx = quad.topRight.x - quad.topLeft.x;
+    const topDy = quad.topRight.y - quad.topLeft.y;
+    const span = Math.hypot(topDx, topDy);
+    if (span < 120) return null;
+    const ux = topDx / span;
+    const uy = topDy / span;
+    const pitchPx = Math.max(12, span * DAY_PITCH_U);
+    const rowVs = locateRowVs(image, quad, sheet.rows.length, pitchPx, ux, uy);
+    if (rowVs.length !== sheet.rows.length) {
+      return null;
+    }
+    const cropPad = Math.max(14, Math.round(pitchPx * 0.72));
+    const rows = rowVs.map((v, rowIdx) => {
+      const rowId = sheet.rows[rowIdx].id;
+      const first = mapQuadPoint(quad, FIRST_DAY_U, v);
+      const last = mapQuadPoint(quad, LAST_DAY_U, v);
+      const dx = last.x - first.x;
+      const dy = last.y - first.y;
+      const rowSpan = Math.hypot(dx, dy);
+      const rowUx = dx / rowSpan;
+      const rowUy = dy / rowSpan;
+      const rowPitch = rowSpan / 6;
+      return Array.from({ length: 7 }, (_, dayIndex) => {
+        const center = {
+          x: first.x + dx * dayIndex / 6,
+          y: first.y + dy * dayIndex / 6
+        };
+        const cell = inspect(image, center, rowPitch, rowUx, rowUy);
+        const x = Math.max(0, Math.round(center.x - cropPad));
+        const y = Math.max(0, Math.round(center.y - cropPad));
+        const w = Math.min(image.width - x, cropPad * 2);
+        const h = Math.min(image.height - y, cropPad * 2);
+        return {
+          ...cell,
+          rowId,
+          dayIndex,
+          cropBox: { x, y, width: w, height: h }
+        };
+      });
+    });
+    return { fiducials: quad, rows, pitchPx };
+  }
+  function parseAgentRowStrings(agentRows) {
+    const out = {};
+    for (const raw of agentRows) {
+      const m = /^(R\d{2})\s*:\s*([01?]{7})$/i.exec(String(raw || "").trim());
+      if (m) {
+        out[m[1].toUpperCase()] = m[2];
+      }
+    }
+    return out;
+  }
+  function reconcilePaperReading(sheet, agentRowList, sampledRows) {
+    const agentMap = agentRowList ? parseAgentRowStrings(agentRowList) : {};
+    const hasAgent = Object.keys(agentMap).length > 0;
+    const hasSampler = Boolean(sampledRows && sampledRows.length === sheet.rows.length);
+    const discrepancies = [];
+    let marked = 0;
+    let blank = 0;
+    let unknown2 = 0;
+    const rows = sheet.rows.map((rowMeta, rowIdx) => {
+      const agentMarks = agentMap[rowMeta.id];
+      const sampled = sampledRows?.[rowIdx];
+      let marks = "";
+      for (let d = 0; d < 7; d += 1) {
+        const aMark = agentMarks?.[d] ?? "?";
+        const sCell = sampled?.[d];
+        const sMark = sCell && sCell.visible ? sCell.mark : "?";
+        let resolved = "?";
+        if (hasAgent && hasSampler) {
+          if (aMark === sMark && (aMark === "1" || aMark === "0")) {
+            resolved = aMark;
+          } else {
+            resolved = "?";
+            if (discrepancies.length < 40) {
+              discrepancies.push(
+                `${rowMeta.id} ${DAY_SHORT[d]}: agente=${aMark}, muestreador=${sMark}`
+              );
+            }
+          }
+        } else if (hasSampler) {
+          resolved = sMark;
+          if (sMark === "?" && discrepancies.length < 40) {
+            discrepancies.push(`${rowMeta.id} ${DAY_SHORT[d]}: casilla poco n\xEDtida`);
+          }
+        } else if (hasAgent) {
+          resolved = "?";
+          if (discrepancies.length < 40 && d === 0) {
+            discrepancies.push(`${rowMeta.id}: requiere verificaci\xF3n visual (sin muestreo local)`);
+          }
+        } else {
+          resolved = "?";
+        }
+        marks += resolved;
+        if (resolved === "1") marked += 1;
+        else if (resolved === "0") blank += 1;
+        else unknown2 += 1;
+      }
+      return { id: rowMeta.id, marks };
+    });
+    return {
+      rows,
+      discrepancies,
+      marked,
+      blank,
+      unknown: unknown2,
+      total: marked + blank + unknown2
+    };
+  }
+  async function inspectDeskaPaperBlob(params) {
+    const { sheet, photoBlob, agentRows, rowAnchors, deskaFiles } = params;
+    const emptyFail = {
+      status: "needs_rephoto",
+      plan_ref: sheet.planRef,
+      week_start: sheet.weekStart,
+      fiducials_found: false,
+      reconciled_rows: [],
+      discrepancies: ["No se pudo decodificar la imagen en el panel."],
+      marked: 0,
+      blank: 0,
+      unknown: sheet.rows.length * 7
+    };
+    if (!(photoBlob instanceof Blob) || typeof createImageBitmap !== "function" || typeof document === "undefined") {
+      return emptyFail;
+    }
+    let bitmap = null;
+    try {
+      bitmap = await createImageBitmap(photoBlob);
+      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return emptyFail;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const raster = ctx.getImageData(0, 0, width, height);
+      const fiducials = locateSheetFiducials(raster);
+      let sampled = null;
+      if (fiducials) {
+        const autoSample = sampleSheetFromFiducials(raster, sheet, fiducials);
+        if (autoSample) sampled = autoSample.rows;
+      } else if (Array.isArray(rowAnchors) && rowAnchors.length === sheet.rows.length) {
+        try {
+          sampled = rowAnchors.map((raw) => {
+            const [x1, y1, x2, y2] = String(raw).split(",").map(Number);
+            return readPaperRow(raster, { x: x1, y: y1 }, { x: x2, y: y2 });
+          });
+        } catch {
+          sampled = null;
+        }
+      }
+      const reconciled = reconcilePaperReading(sheet, agentRows, sampled);
+      const record2 = {
+        schema: "kairos.paper.v1",
+        planRef: sheet.planRef,
+        weekStart: sheet.weekStart,
+        rows: reconciled.rows
+      };
+      if (fiducials) {
+        ctx.strokeStyle = "#0F766E";
+        ctx.lineWidth = 3;
+        for (const pt of [
+          fiducials.topLeft,
+          fiducials.topRight,
+          fiducials.bottomLeft,
+          fiducials.bottomRight
+        ]) {
+          ctx.strokeRect(pt.x - 10, pt.y - 10, 20, 20);
+        }
+      }
+      if (sampled) {
+        sampled.forEach((rowCells, rIdx) => {
+          const recRow = reconciled.rows[rIdx];
+          rowCells.forEach((cell, dIdx) => {
+            const mark = recRow?.marks[dIdx] ?? "?";
+            ctx.strokeStyle = mark === "1" ? "#15803D" : mark === "0" ? "#2563EB" : "#D97706";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cell.center.x, cell.center.y, 9, 0, Math.PI * 2);
+            ctx.stroke();
+          });
+        });
+      }
+      let verificationImageId;
+      if (deskaFiles && typeof deskaFiles.put === "function") {
+        const overlayBlob = await new Promise(
+          (resolve) => canvas.toBlob(resolve, "image/png")
+        );
+        if (overlayBlob) {
+          const stored = await deskaFiles.put(overlayBlob);
+          if (stored && typeof stored.id === "string") {
+            verificationImageId = stored.id;
+          }
+        }
+      }
+      const status = fiducials || sampled ? "matched" : "needs_rephoto";
+      return {
+        status,
+        plan_ref: sheet.planRef,
+        week_start: sheet.weekStart,
+        fiducials_found: Boolean(fiducials),
+        reconciled_rows: reconciled.rows.map((r) => `${r.id}:${r.marks}`),
+        discrepancies: reconciled.discrepancies.slice(0, 40),
+        summary_json: JSON.stringify(record2),
+        marked: reconciled.marked,
+        blank: reconciled.blank,
+        unknown: reconciled.unknown,
+        ...verificationImageId ? { verification_image: verificationImageId } : {}
+      };
+    } finally {
+      bitmap?.close();
+    }
+  }
+
   // src/core/demo-fixture.ts
   var DEMO_PATIENT = {
     id: createDeterministicPatientId("Do\xF1a Elena Mart\xEDnez", "+52 55 4123 8890"),
@@ -21469,8 +22823,107 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       sourceImageIndices: [1]
     }
   ];
+  var STAR_DEMO_PATIENT = {
+    ...DEMO_PATIENT
+  };
+  var STAR_DEMO_MEDICATIONS = [
+    {
+      id: createDeterministicMedId("levothyroxine", "50 mcg"),
+      brandName: "Eutirox (Levotiroxina)",
+      activeIngredientEs: "Levotiroxina",
+      activeIngredientEn: "levothyroxine",
+      dosage: "50 mcg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "ayunas",
+      notes: "1 tableta al despertar, sola con agua natural",
+      confidence: 0.96,
+      needsReview: false
+    },
+    ...DEMO_MEDICATIONS
+  ];
+  var DON_ROBERTO_PATIENT = {
+    id: createDeterministicPatientId("Don Roberto Silva", "+52 55 8390 2214"),
+    name: "Don Roberto Silva",
+    allergies: ["Aspirina"],
+    emergencyContact: {
+      name: "Laura Silva",
+      relation: "Hija",
+      phone: "+52 55 8390 2214"
+    },
+    mealSchedule: {
+      breakfast: "07:30",
+      lunch: "14:00",
+      dinner: "19:30",
+      bedtime: "22:00"
+    }
+  };
+  var DON_ROBERTO_MEDICATIONS = [
+    {
+      id: createDeterministicMedId("furosemide", "40 mg"),
+      brandName: "Lasix (Furosemida)",
+      activeIngredientEs: "Furosemida",
+      activeIngredientEn: "furosemide",
+      dosage: "40 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "antes_de_dormir",
+      notes: "Indicada por error al dormir; el Auditor sugiere horario diurno",
+      confidence: 0.92,
+      needsReview: false
+    },
+    {
+      id: createDeterministicMedId("simvastatin", "20 mg"),
+      brandName: "Simvastatina",
+      activeIngredientEs: "Simvastatina",
+      activeIngredientEn: "simvastatin",
+      dosage: "20 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "indistinto",
+      notes: "Estatina de vida media corta",
+      confidence: 0.95,
+      needsReview: false
+    },
+    {
+      id: createDeterministicMedId("warfarin", "5 mg"),
+      brandName: "Warfarina",
+      activeIngredientEs: "Warfarina",
+      activeIngredientEn: "warfarin",
+      dosage: "5 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "con_alimentos",
+      notes: "Anticoagulante oral",
+      confidence: 0.94,
+      needsReview: false
+    },
+    {
+      id: createDeterministicMedId("aspirin", "100 mg"),
+      brandName: "Aspirina Protect",
+      activeIngredientEs: "\xC1cido acetilsalic\xEDlico",
+      activeIngredientEn: "aspirin",
+      dosage: "100 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "con_alimentos",
+      notes: "Confirmar por alergia declarada a Aspirina",
+      confidence: 0.71,
+      needsReview: true
+    }
+  ];
   function buildDemoCarePlan() {
     return buildFixture(DEMO_PATIENT, DEMO_MEDICATIONS);
+  }
+  function buildPaperRehearsalPlan() {
+    const ingredients = /* @__PURE__ */ new Set(["omeprazole", "losartan", "metformin"]);
+    return buildFixture({
+      ...DEMO_PATIENT,
+      id: "paper-rehearsal",
+      name: "MUESTRA FICTICIA",
+      allergies: [],
+      emergencyContact: { name: "Sin contacto real", relation: "Ejemplo", phone: "No llamar" }
+    }, DEMO_MEDICATIONS.filter((med) => ingredients.has(med.activeIngredientEn ?? "")));
   }
   function buildFixture(profile, source) {
     const medications = source.map((med) => ({
@@ -21497,5 +22950,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       generatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
+
+  // src/core/file-policy.ts
+  var MAX_CLINICAL_FILE_BYTES = 8 * 1024 * 1024;
   return __toCommonJS(panel_bridge_exports);
 })();

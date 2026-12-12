@@ -8,6 +8,18 @@ export interface WeeklyPaperRecord {
   rows: { id: string; marks: string }[];
 }
 
+export interface PaperCellChange {
+  rowId: string;
+  dayIndex: number;
+  from: string;
+  to: string;
+}
+
+export interface PaperRecordDiff {
+  unchanged: boolean;
+  changedCells: PaperCellChange[];
+}
+
 function hasOnlyFields(value: unknown, fields: string[]): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
     Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
@@ -50,4 +62,33 @@ export function countPaperMarks(record: WeeklyPaperRecord) {
     }
   }
   return { marked, blank, unknown, total: marked + blank + unknown };
+}
+
+export function diffWeeklyPaperRecords(
+  previous: WeeklyPaperRecord | null | undefined,
+  next: WeeklyPaperRecord,
+): PaperRecordDiff {
+  if (!previous) {
+    const changedCells: PaperCellChange[] = [];
+    for (const row of next.rows) {
+      for (let d = 0; d < 7; d += 1) {
+        changedCells.push({ rowId: row.id, dayIndex: d, from: "", to: row.marks[d] ?? "?" });
+      }
+    }
+    return { unchanged: false, changedCells };
+  }
+
+  const changedCells: PaperCellChange[] = [];
+  for (let i = 0; i < next.rows.length; i += 1) {
+    const nextRow = next.rows[i]!;
+    const prevMarks = previous.rows[i]?.marks ?? "???????";
+    for (let d = 0; d < 7; d += 1) {
+      const from = prevMarks[d] ?? "?";
+      const to = nextRow.marks[d] ?? "?";
+      if (from !== to) {
+        changedCells.push({ rowId: nextRow.id, dayIndex: d, from, to });
+      }
+    }
+  }
+  return { unchanged: changedCells.length === 0, changedCells };
 }

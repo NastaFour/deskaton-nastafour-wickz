@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "kairos-med-tracker",
-  "name": "Kairos",
+  "name": "KairosBy",
   "version": "0.1.0",
-  "description": "Seguimiento diario de medicación familiar con cuenta regresiva y verificación openFDA para Dex.",
+  "description": "Seguimiento diario de medicación familiar con cuenta regresiva, verificación openFDA y revisión semanal en papel.",
   "author": "NastaFour & xWickz",
   "icon": "icon.svg",
   "category": "productivity",
@@ -21,18 +21,60 @@
     }
   },
   "agent": {
-    "summary": "Consulta el plan activo, la próxima toma y las interacciones openFDA. Registra por separado las tomas digitales de hoy y las marcas semanales de una hoja de papel.",
+    "summary": "Tracks active family medication plans, verifies weekly paper sheet photos, checks offline openFDA labels, and records daily or paper marks.",
     "actions": [
       {
+        "name": "get_next_dose",
+        "description": "Reads the next scheduled dose, daily completion count, openFDA alert count, and active weekly paper mark tally.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "patient_id": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "has_active_plan": { "type": "boolean" },
+            "patient_id": { "type": "string", "maxLength": 80 },
+            "patient_name": { "type": "string", "maxLength": 120 },
+            "plan_ref": { "type": "string", "maxLength": 32 },
+            "next_dose_id": { "type": "string", "maxLength": 80 },
+            "next_time": { "type": "string", "maxLength": 16 },
+            "next_block": { "type": "string", "maxLength": 24 },
+            "next_medications": { "type": "string", "maxLength": 300 },
+            "minutes_until": { "type": "integer", "minimum": 0, "maximum": 1440 },
+            "is_tomorrow": { "type": "boolean" },
+            "completed_today": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "total_today": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "active_alert_count": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "paper_week": { "type": "string", "maxLength": 16 },
+            "paper_marked": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "paper_total": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "disclaimer": { "type": "string", "maxLength": 300 }
+          },
+          "required": [
+            "has_active_plan",
+            "completed_today",
+            "total_today",
+            "active_alert_count",
+            "disclaimer"
+          ]
+        }
+      },
+      {
         "name": "check_drug_interactions",
-        "description": "Checks drug interactions against verified openFDA labels (including pharmacologic class matches like NSAID + ARB). When include_active_plan is true (default), merges the queried drugs with the active patient's medication list.",
+        "description": "Checks medication pairs against the offline openFDA label snapshot and cross-reactivity allergy table, optionally including the active care plan.",
         "kind": "read",
         "input": {
           "type": "object",
           "properties": {
             "medications": {
               "type": "array",
-              "minItems": 1,
               "maxItems": 15,
               "items": {
                 "type": "string",
@@ -44,25 +86,137 @@
             }
           },
           "required": ["medications"]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": { "type": "boolean" },
+            "interactions": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pair": { "type": "string", "maxLength": 120 },
+                  "severity": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "enum": ["alta", "moderada", "informativa"]
+                  },
+                  "summary": { "type": "string", "maxLength": 300 }
+                },
+                "required": ["pair", "severity", "summary"]
+              }
+            },
+            "allergy_alerts": {
+              "type": "array",
+              "maxItems": 10,
+              "items": { "type": "string", "maxLength": 240 }
+            },
+            "high_severity_count": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "unverified_count": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "source_mode": {
+              "type": "string",
+              "maxLength": 40,
+              "enum": ["openfda_live", "openfda_verified_snapshot", "mixed", "insufficient_input"]
+            },
+            "disclaimer": { "type": "string", "maxLength": 300 }
+          },
+          "required": [
+            "ok",
+            "interactions",
+            "allergy_alerts",
+            "high_severity_count",
+            "unverified_count",
+            "source_mode",
+            "disclaimer"
+          ]
         }
       },
       {
-        "name": "get_next_dose",
-        "description": "Returns the next pending scheduled dose, minutes remaining, medication list, food instructions, and active openFDA alert count for the current care plan.",
+        "name": "inspect_paper_photo",
+        "description": "Verifies a weekly sheet photo against the active plan reference and Monday, samples checkboxes independently, reconciles discrepancies, and returns an annotated check image.",
         "kind": "read",
         "input": {
           "type": "object",
           "properties": {
-            "patient_id": {
+            "photo": {
               "type": "string",
-              "maxLength": 80
+              "maxLength": 1000,
+              "format": "deska-image"
+            },
+            "claimed_plan_ref": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "claimed_week_start": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "agent_rows": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 20
+              }
+            },
+            "row_anchors": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
             }
-          }
+          },
+          "required": ["photo", "claimed_plan_ref", "claimed_week_start"]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "maxLength": 24,
+              "enum": ["matched", "mismatch", "needs_rephoto", "no_active_plan"]
+            },
+            "plan_ref": { "type": "string", "maxLength": 32 },
+            "week_start": { "type": "string", "maxLength": 16 },
+            "fiducials_found": { "type": "boolean" },
+            "reconciled_rows": {
+              "type": "array",
+              "maxItems": 12,
+              "items": { "type": "string", "maxLength": 20 }
+            },
+            "discrepancies": {
+              "type": "array",
+              "maxItems": 40,
+              "items": { "type": "string", "maxLength": 120 }
+            },
+            "summary_json": { "type": "string", "maxLength": 2500 },
+            "marked": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "blank": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "unknown": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "verification_image": {
+              "type": "string",
+              "maxLength": 36,
+              "format": "deska-file"
+            }
+          },
+          "required": [
+            "status",
+            "fiducials_found",
+            "reconciled_rows",
+            "discrepancies",
+            "marked",
+            "blank",
+            "unknown"
+          ]
         }
       },
       {
         "name": "mark_dose_taken",
-        "description": "Marks a scheduled dose as taken for today in deska.storage and returns updated daily adherence status and the next upcoming dose.",
+        "description": "Marks a scheduled daily dose as completed for today in panel storage.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -77,12 +231,68 @@
       },
       {
         "name": "record_weekly_paper_summary",
-        "description": "Pide que se abra el plan de la hoja y se seleccione su lunes en el panel. Envía en summary_json el texto del resumen verificado que se copió de la web de Kairos, sin alterarlo ni añadir fotos, nombres, medicamentos o correos. Para consultar el resultado, vuelve a abrir el panel. Las marcas no confirman una toma.",
+        "description": "Saves a verified weekly paper observation JSON for the active plan and selected Monday without changing daily marks. Marks do not confirm ingestion.",
         "kind": "write",
         "input": {
           "type": "object",
-          "properties": { "summary_json": { "type": "string" } },
+          "properties": {
+            "summary_json": {
+              "type": "string",
+              "maxLength": 2500
+            }
+          },
           "required": ["summary_json"]
+        }
+      },
+      {
+        "name": "get_daily_schedule",
+        "description": "Reads the full daily medication schedule, completion status per dose, auditor adjustments, and openFDA alert count.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "patient_id": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "has_active_plan": { "type": "boolean" },
+            "patient_name": { "type": "string", "maxLength": 120 },
+            "plan_ref": { "type": "string", "maxLength": 32 },
+            "completed_today": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "total_today": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "doses": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "dose_id": { "type": "string", "maxLength": 80 },
+                  "time": { "type": "string", "maxLength": 16 },
+                  "block": { "type": "string", "maxLength": 24 },
+                  "medications": { "type": "string", "maxLength": 240 },
+                  "taken": { "type": "boolean" }
+                },
+                "required": ["dose_id", "time", "block", "medications", "taken"]
+              }
+            },
+            "veto_count": { "type": "integer", "minimum": 0, "maximum": 20 },
+            "active_alert_count": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "disclaimer": { "type": "string", "maxLength": 300 }
+          },
+          "required": [
+            "has_active_plan",
+            "completed_today",
+            "total_today",
+            "doses",
+            "veto_count",
+            "active_alert_count",
+            "disclaimer"
+          ]
         }
       }
     ]

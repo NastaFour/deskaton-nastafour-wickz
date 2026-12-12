@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { buildSchedule, parseSpanishPrescriptionText } from "@/core";
+
+describe("parseSpanishPrescriptionText", () => {
+  it("extracts LATAM brands, doses, frequencies, fasting/food conditions, patient name, and allergies", () => {
+    const note = [
+      "Paciente: Doña Elena",
+      "Eutirox 50 mcg en ayunas;",
+      "Omeprazol 20 mg en ayunas;",
+      "Losartán 50 mg 1 vez al día;",
+      "Metformina 850 mg con desayuno y cena;",
+      "Ibuprofeno 400 mg cada 8 horas por 5 días con alimentos.",
+      "Alérgica a Penicilina y Sulfas.",
+    ].join("\n");
+
+    const parsed = parseSpanishPrescriptionText(note);
+    expect(parsed.inferredPatientName).toBe("Doña Elena");
+    expect(parsed.extractedAllergies).toEqual(["Penicilina", "Sulfas"]);
+    expect(parsed.medications.map((m) => m.activeIngredientEn)).toEqual([
+      "levothyroxine",
+      "omeprazole",
+      "losartan",
+      "metformin",
+      "ibuprofen",
+    ]);
+
+    const met = parsed.medications.find((m) => m.activeIngredientEn === "metformin");
+    expect(met?.timesPerDay).toBe(2);
+    expect(met?.intakeCondition).toBe("con_alimentos");
+
+    const ibu = parsed.medications.find((m) => m.activeIngredientEn === "ibuprofen");
+    expect(ibu?.timesPerDay).toBe(3);
+    expect(ibu?.frequencyHours).toBe(8);
+    expect(ibu?.durationDays).toBe(5);
+  });
+
+  it("flags medications missing dosage for human confirmation (needsReview)", () => {
+    const parsed = parseSpanishPrescriptionText("Paracetamol si hay dolor y Losartán 50 mg");
+    const paracetamol = parsed.medications.find((m) => m.activeIngredientEn === "acetaminophen");
+    expect(paracetamol?.timesPerDay).toBe(0);
+    expect(paracetamol?.dosage).toBe("por confirmar");
+    expect(paracetamol?.needsReview).toBe(true);
+    expect(paracetamol?.confidence).toBeLessThan(0.75);
+  });
+
+  it("extracts explicit user times (e.g. a las 09:00 y 9 pm) and passes them to buildSchedule", () => {
+    const parsed = parseSpanishPrescriptionText(
+      "Para mi mamá: Omeprazol 20 mg a las 09:00 y 9 pm",
+    );
+    expect(parsed.inferredPatientName).toBe("Mamá");
+    const omep = parsed.medications[0]!;
+    expect(omep.preferredTimes).toEqual(["09:00", "21:00"]);
+    expect(omep.timesPerDay).toBe(2);
+
+    const { schedule } = buildSchedule(parsed.medications, {
+      breakfast: "08:00",
+      lunch: "14:00",
+      dinner: "20:00",
+      bedtime: "22:00",
+    });
+    expect(schedule.map((s) => s.time)).toEqual(["09:00", "21:00"]);
+  });
+});

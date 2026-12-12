@@ -1,9 +1,10 @@
 /**
  * RFC 5545 .ics calendar generator for Kairos medication schedules.
- * Emits X-WR-TIMEZONE, RRULE:FREQ=DAILY (+ COUNT for finite durationDays), VALARM -PT10M,
+ * Emits X-WR-TIMEZONE, RRULE:FREQ=DAILY (+ COUNT for finite durationDays), configurable VALARM,
  * RFC text escaping, and strict UTF-8 <= 75-octet line folding with CRLF.
  */
-import { BLOCK_LABELS, CLINICAL_DISCLAIMER, type CarePlan, type ScheduledDose } from "@/public";
+import { BLOCK_LABELS, type CarePlan, type ScheduledDose } from "@/public";
+import { displayDisclaimer, PRODUCT_NAME } from "@/brand";
 
 const UTF8_ENCODER = new TextEncoder();
 const MAX_LINE_OCTETS = 75;
@@ -94,9 +95,19 @@ function resolveFiniteDurationCount(plan: CarePlan, dose: ScheduledDose): number
 
 export function generateCarePlanIcs(
   plan: CarePlan,
-  options?: { startDate?: Date; timeZone?: string },
+  options?: {
+    startDate?: Date;
+    timeZone?: string;
+    leadMinutes?: number;
+    includeExactAlarm?: boolean;
+  },
 ): string {
   const startDate = options?.startDate ?? new Date();
+  const leadMinutes =
+    typeof options?.leadMinutes === "number" && options.leadMinutes >= 0
+      ? Math.round(options.leadMinutes)
+      : 10;
+  const includeExactAlarm = options?.includeExactAlarm === true;
   const timeZone =
     options?.timeZone?.trim() ||
     (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "") ||
@@ -109,7 +120,7 @@ export function generateCarePlanIcs(
     "PRODID:-//Kairos//Plan de Medicacion Familiar//ES",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-CALNAME:${escapeIcsText(`Kairos — ${plan.patient.name}`)}`,
+    `X-WR-CALNAME:${escapeIcsText(`${PRODUCT_NAME} — ${plan.patient.name}`)}`,
     `X-WR-TIMEZONE:${escapeIcsText(timeZone)}`,
   ];
 
@@ -122,7 +133,7 @@ export function generateCarePlanIcs(
       `Paciente: ${plan.patient.name}`,
       `Bloque: ${BLOCK_LABELS[dose.block]} (${dose.time})`,
       medDetails,
-      `Aviso: ${plan.disclaimer || CLINICAL_DISCLAIMER}`,
+      `Aviso: ${displayDisclaimer(plan.disclaimer)}`,
     ].join("\n");
 
     const finiteCount = resolveFiniteDurationCount(plan, dose);
@@ -135,15 +146,31 @@ export function generateCarePlanIcs(
       `DTSTART;TZID=${escapeIcsText(timeZone)}:${formatLocalDateTime(startDate, dose.time, 0)}`,
       `DTEND;TZID=${escapeIcsText(timeZone)}:${formatLocalDateTime(startDate, dose.time, 15)}`,
       rrule,
-      `SUMMARY:${escapeIcsText(`Kairos · ${BLOCK_LABELS[dose.block]}: ${medSummaryList}`)}`,
+      `SUMMARY:${escapeIcsText(`${PRODUCT_NAME} · ${BLOCK_LABELS[dose.block]}: ${medSummaryList}`)}`,
       `DESCRIPTION:${escapeIcsText(description)}`,
-      "BEGIN:VALARM",
-      "TRIGGER:-PT10M",
-      "ACTION:DISPLAY",
-      `DESCRIPTION:${escapeIcsText(`En 10 minutos: ${medSummaryList}`)}`,
-      "END:VALARM",
-      "END:VEVENT",
     );
+
+    if (leadMinutes > 0) {
+      rawLines.push(
+        "BEGIN:VALARM",
+        `TRIGGER:-PT${leadMinutes}M`,
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${escapeIcsText(`En ${leadMinutes} minutos: ${medSummaryList}`)}`,
+        "END:VALARM",
+      );
+    }
+
+    if (includeExactAlarm || leadMinutes === 0) {
+      rawLines.push(
+        "BEGIN:VALARM",
+        "TRIGGER:PT0M",
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${escapeIcsText(`Hora de toma (${dose.time}): ${medSummaryList}`)}`,
+        "END:VALARM",
+      );
+    }
+
+    rawLines.push("END:VEVENT");
   }
 
   rawLines.push("END:VCALENDAR");

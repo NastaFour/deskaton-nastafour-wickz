@@ -46,12 +46,68 @@ export const EmergencyContactSchema = z.object({
 });
 export type EmergencyContact = z.infer<typeof EmergencyContactSchema>;
 
+export const ClinicalAttributeCategorySchema = z.enum([
+  "allergy",
+  "condition",
+  "intolerance",
+  "preference",
+  "restriction",
+  "custom",
+]);
+export type ClinicalAttributeCategory = z.infer<typeof ClinicalAttributeCategorySchema>;
+
+export const ClinicalAttributeSeveritySchema = z.enum(["alta", "moderada", "leve"]);
+export type ClinicalAttributeSeverity = z.infer<typeof ClinicalAttributeSeveritySchema>;
+
+export const ClinicalAttributeSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+  label: z.string().trim().min(1).max(120),
+  category: ClinicalAttributeCategorySchema,
+  customCategory: z.string().trim().max(40).optional(),
+  severity: ClinicalAttributeSeveritySchema.optional(),
+  reaction: z.string().trim().max(240).optional(),
+  notes: z.string().trim().max(300).optional(),
+  source: z.enum(["user", "agent"]).default("user"),
+  updatedAt: z.iso.datetime(),
+});
+export type ClinicalAttribute = z.infer<typeof ClinicalAttributeSchema>;
+
+export function syncAllergiesFromAttributes(
+  attributes: readonly ClinicalAttribute[] | undefined,
+  existingAllergies: readonly string[] = [],
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  const pushUnique = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push(clean);
+  };
+
+  if (attributes && attributes.length > 0) {
+    for (const attr of attributes) {
+      if (attr.category === "allergy") {
+        pushUnique(attr.label);
+      }
+    }
+    return merged.slice(0, 20);
+  }
+
+  for (const item of existingAllergies) pushUnique(item);
+  return merged.slice(0, 20);
+}
+
 export const PatientProfileSchema = z.object({
   id: z.string().trim().min(1).max(80),
   name: z.string().trim().min(1).max(120),
   allergies: z.array(z.string().trim().min(1).max(80)).max(20),
   emergencyContact: EmergencyContactSchema,
   mealSchedule: MealScheduleSchema,
+  clinicalHistory: z.string().trim().max(1200).optional(),
+  clinicalAttributes: z.array(ClinicalAttributeSchema).max(40).optional(),
 });
 export type PatientProfile = z.infer<typeof PatientProfileSchema>;
 
@@ -68,6 +124,7 @@ export const MedicationItemSchema = z.object({
   confidence: z.number().min(0).max(1).optional(),
   needsReview: z.boolean().optional(),
   durationDays: z.number().int().min(1).max(365).nullable().optional(),
+  preferredTimes: z.array(z.string().regex(TIME_HHMM_REGEX)).max(6).optional(),
   sourceImageIndices: z.array(z.number().int().min(0)).optional(),
   pharmClassEpc: z.array(z.string()).optional(),
 });
@@ -78,7 +135,7 @@ export const InteractionAlertSchema = z.object({
   drugsInvolved: z.tuple([z.string().min(1), z.string().min(1)]),
   severity: AlertSeveritySchema,
   summaryForDoctor: z.string().trim().min(1).max(800),
-  sourceUrl: z.string().url(),
+  sourceUrl: z.url(),
   rawExcerpt: z.string().max(1200).optional(),
   setId: z.string().max(100).optional(),
   matchedBy: z.enum(["generic_name", "pharm_class", "warning_text"]).optional(),
@@ -103,6 +160,27 @@ export const ScheduledDoseSchema = z.object({
 });
 export type ScheduledDose = z.infer<typeof ScheduledDoseSchema>;
 
+export const ScheduleVetoRuleSchema = z.enum([
+  "absorption_spacing",
+  "nocturnal_diuretic",
+  "duplicate_nsaid",
+  "allergy_conflict",
+  "evening_statin",
+  "morning_corticosteroid",
+]);
+export type ScheduleVetoRule = z.infer<typeof ScheduleVetoRuleSchema>;
+
+export const ScheduleVetoSummarySchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  rule: ScheduleVetoRuleSchema,
+  severity: z.enum(["alta", "moderada"]),
+  reason: z.string().trim().min(1).max(400),
+  resolution: z.string().trim().min(1).max(400),
+  originalTime: z.string().regex(TIME_HHMM_REGEX).optional(),
+  adjustedTime: z.string().regex(TIME_HHMM_REGEX).optional(),
+});
+export type ScheduleVetoSummary = z.infer<typeof ScheduleVetoSummarySchema>;
+
 export const CarePlanSchema = z.object({
   patient: PatientProfileSchema,
   medications: z.array(MedicationItemSchema).min(1),
@@ -111,8 +189,9 @@ export const CarePlanSchema = z.object({
   prnMedications: z.array(MedicationItemSchema).optional(),
   unverifiedMedications: z.array(z.string()).optional(),
   failedMedications: z.array(z.string()).optional(),
+  scheduleVetoes: z.array(ScheduleVetoSummarySchema).optional(),
   disclaimer: z.string().min(1).default(CLINICAL_DISCLAIMER),
-  generatedAt: z.string().datetime(),
+  generatedAt: z.iso.datetime(),
 });
 export type CarePlan = z.infer<typeof CarePlanSchema>;
 
