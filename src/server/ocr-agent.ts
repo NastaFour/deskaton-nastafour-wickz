@@ -499,7 +499,10 @@ export async function extractMedicationsFromFreeText(
           ? { inferredPatientName: deterministic.inferredPatientName }
           : {}),
         mode: "text_deterministic",
-        warnings: deterministic.warnings,
+        warnings: [
+          ...deterministic.warnings,
+          "Gemini no estuvo disponible para interpretar el texto libre; se usó el lector clínico local. Revisa dosis y horarios.",
+        ],
       };
     }
     if (err instanceof OcrError) throw err;

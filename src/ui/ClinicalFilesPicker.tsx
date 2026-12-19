@@ -143,9 +143,9 @@ export function ClinicalFilesPicker({
           ref={attachLabelRef}
           htmlFor={compact ? "kairos-chat-doc-picker" : "kairos-intake-doc-picker"}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border font-bold transition-all",
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border font-bold transition-[background-color,border-color,color,box-shadow] duration-150",
             attachGlow
-              ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70 shadow-[0_0_24px_rgba(15,118,110,0.45)]"
+              ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70 shadow-[var(--shadow-elevated)]"
               : "border-border-subtle bg-surface-elevated text-fg-primary hover:border-border-strong",
             compact ? "min-h-9 px-3 text-xs" : "min-h-10 px-3.5 text-xs",
           )}

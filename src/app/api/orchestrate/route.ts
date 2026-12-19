@@ -6,16 +6,20 @@ import { NextResponse } from "next/server";
 import { scanUntrustedText } from "@/core";
 import { OrchestrateRequestSchema } from "@/public";
 import { resolveRequestGeminiApiKey, resolveRequestGeminiModel } from "@/server/gemini-client";
-import { guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+import { checkContentLengthLimit, guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
 import { OcrError } from "@/server/ocr-agent";
 import { runOrchestration } from "@/server/orchestrator";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
 
+const MAX_ORCHESTRATE_BODY_BYTES = 15 * 1024 * 1024;
+
 export async function POST(request: Request): Promise<Response> {
   const blocked = guardApiMutation(request, "ai");
   if (blocked) return blocked;
+  const tooLarge = checkContentLengthLimit(request, MAX_ORCHESTRATE_BODY_BYTES);
+  if (tooLarge) return tooLarge;
 
   let body: unknown;
   try {
@@ -103,6 +107,18 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
+  const cleanExtraMeals = parsed.data.mealSchedule.extraMeals
+    ? [...parsed.data.mealSchedule.extraMeals]
+    : undefined;
+  if (cleanExtraMeals) {
+    for (let i = 0; i < cleanExtraMeals.length; i += 1) {
+      const meal = cleanExtraMeals[i]!;
+      const mealLabelRes = cleanOrBlock(meal.label);
+      if (!mealLabelRes.ok) return mealLabelRes.res;
+      cleanExtraMeals[i] = { ...meal, label: mealLabelRes.text };
+    }
+  }
+
   const sanitizedPayload = {
     ...parsed.data,
     patientName: nameRes.text,
@@ -110,6 +126,13 @@ export async function POST(request: Request): Promise<Response> {
       name: ecNameRes.text,
       relation: ecRelRes.text,
       phone: ecPhoneRes.text,
+    },
+    mealSchedule: {
+      breakfast: parsed.data.mealSchedule.breakfast,
+      lunch: parsed.data.mealSchedule.lunch,
+      dinner: parsed.data.mealSchedule.dinner,
+      bedtime: parsed.data.mealSchedule.bedtime,
+      ...(cleanExtraMeals && cleanExtraMeals.length > 0 ? { extraMeals: cleanExtraMeals } : {}),
     },
     allergies: cleanAllergies,
     ...(cleanAttributes ? { clinicalAttributes: cleanAttributes } : {}),

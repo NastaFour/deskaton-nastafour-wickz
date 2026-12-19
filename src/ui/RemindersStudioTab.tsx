@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   BellRing,
@@ -76,10 +76,11 @@ export function RemindersStudioTab({
   latestToast,
   onShowFallbackToast,
 }: RemindersStudioTabProps) {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   const [permission, setPermission] = useState<NotificationPermissionState>("default");
   const [testNotice, setTestNotice] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   const adapter = useMemo(
     () => new WebNotificationAdapter(onShowFallbackToast),
@@ -87,15 +88,20 @@ export function RemindersStudioTab({
   );
 
   useEffect(() => {
+    setNow(new Date());
     setPermission(adapter.getPermission());
     const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
   }, [adapter]);
 
-  const nextInfo = getNextDose(plan, takenMap, now);
+  const effectiveNow = now ?? new Date(0);
+  const nextInfo = getNextDose(plan, takenMap, effectiveNow);
   const upcomingQueue = useMemo(
-    () => buildUpcomingNotifications(plan, takenMap, preference, now),
-    [plan, takenMap, preference, now],
+    () => buildUpcomingNotifications(plan, takenMap, preference, effectiveNow),
+    [plan, takenMap, preference, effectiveNow],
   );
   const shareText = useMemo(
     () => buildFamilyShareMessage(plan, { planRef, includeAlerts: true }),
@@ -139,7 +145,8 @@ export function RemindersStudioTab({
     try {
       await navigator.clipboard.writeText(shareText);
       setCopiedShare(true);
-      window.setTimeout(() => setCopiedShare(false), 3000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedShare(false), 3000);
     } catch {
       setTestNotice("Selecciona el texto del mensaje de abajo para copiarlo.");
     }
@@ -168,7 +175,7 @@ export function RemindersStudioTab({
             {nextInfo.nextDose ? (
               <div className="mt-4 flex flex-wrap items-baseline gap-4">
                 <p className="kairos-tabular text-4xl font-bold tracking-tight text-fg-primary sm:text-5xl">
-                  {formatCountdownClock(nextInfo.minutesUntil, now)}
+                  {now ? formatCountdownClock(nextInfo.minutesUntil, now) : "--:--"}
                 </p>
                 <p className="kairos-tabular text-lg font-bold text-accent-primary">
                   para las {nextInfo.nextDose.time}

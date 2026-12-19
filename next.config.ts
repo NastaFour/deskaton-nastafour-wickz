@@ -15,13 +15,17 @@ const CSP_POLICY = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https://api.fda.gov",
+  // data: is required by @react-pdf/renderer's bundled WASM loader in browser PDF exports.
+  "connect-src 'self' data: https://api.fda.gov",
   "frame-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
+  ...(process.env.VERCEL === "1" || process.env.ENABLE_HSTS_UPGRADE === "1"
+    ? ["upgrade-insecure-requests"]
+    : []),
 ].join("; ");
 
 const nextConfig: NextConfig = {
@@ -35,6 +39,7 @@ const nextConfig: NextConfig = {
       { key: "X-Frame-Options", value: "DENY" },
       { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
       { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
       { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=()" },
     ];
     if (isProduction) {

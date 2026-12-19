@@ -73,8 +73,9 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
       source: "user",
       updatedAt: new Date().toISOString(),
     });
+    expect(withAttr.plans[0]!.plan.patient.allergies).toContain("Penicilina");
     expect(withAttr.plans[0]!.plan.patient.allergies).toContain("Ibuprofeno");
-    expect(withAttr.plans[0]!.plan.patient.clinicalAttributes).toHaveLength(1);
+    expect(withAttr.plans[0]!.plan.patient.clinicalAttributes).toHaveLength(2);
     const conflicts = checkAllergyConflicts(
       withAttr.plans[0]!.plan.patient.allergies,
       withAttr.plans[0]!.plan.medications,
@@ -89,7 +90,8 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
       savedId,
       "attr-ibu-1",
     );
-    expect(afterDelete.plans[0]!.plan.patient.clinicalAttributes).toHaveLength(0);
+    expect(afterDelete.plans[0]!.plan.patient.clinicalAttributes).toHaveLength(1);
+    expect(afterDelete.plans[0]!.plan.patient.allergies).toContain("Penicilina");
     expect(afterDelete.plans[0]!.plan.patient.allergies).not.toContain("Ibuprofeno");
 
     // Verify doctorRelevant memory notes flow into the weekly physician visit packet.
@@ -225,6 +227,9 @@ describe("Phase 4 modular clinical attributes, renamePlan KP1 sync & function-ca
       });
       expect(result.assistantMessage.poweredBy).toBe("clinical_engine");
       expect(result.assistantMessage.fallbackReason).toContain("Sin clave de Gemini");
+      expect(result.assistantMessage.text).toMatch(/siguiente toma/i);
+      expect(result.mutatedMemoryNotes).toBeNull();
+      expect(result.memoryIdsSaved).toEqual([]);
     } finally {
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
     }

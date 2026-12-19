@@ -1,7 +1,7 @@
 /**
  * Zero-dependency Upstash Redis REST adapter for serverless encrypted KairosBy state persistence.
- * Reads UPSTASH_REDIS_REST_* or KV_REST_API_* env vars, enforces HTTPS (or localhost),
- * and transfers AES-256-GCM encrypted envelopes via GET/SET commands without exposing secrets.
+ * Reads UPSTASH_REDIS_REST_* or KV_REST_API_* env vars, enforces HTTPS (or exact localhost),
+ * blocks redirects, and transfers AES-256-GCM encrypted envelopes (single-writer model).
  */
 export interface UpstashRedisConfig {
   url: string;
@@ -9,12 +9,17 @@ export interface UpstashRedisConfig {
   key: string;
 }
 
-function isAllowedRedisUrl(url: string): boolean {
-  return (
-    url.startsWith("https://") ||
-    url.startsWith("http://localhost") ||
-    url.startsWith("http://127.0.0.1")
-  );
+function isAllowedRedisUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:") return true;
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function getUpstashRedisConfig(): UpstashRedisConfig | null {
@@ -55,6 +60,7 @@ async function runUpstashCommand(
     },
     body: JSON.stringify(command),
     cache: "no-store",
+    redirect: "error",
     signal: AbortSignal.timeout(8_000),
   });
 

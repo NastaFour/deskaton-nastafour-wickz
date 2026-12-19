@@ -166,7 +166,7 @@ export const BLOCK_STYLES: Record<
     accentText: "text-block-mediodia",
     topRule: "border-t-[6px] border-t-block-mediodia",
     badgeBg: "bg-block-mediodia-soft text-fg-primary border border-block-mediodia/30",
-    subtitle: "Horario de comida",
+    subtitle: "Horario de almuerzo",
   },
   tarde: {
     headerBg: "bg-block-tarde-soft",

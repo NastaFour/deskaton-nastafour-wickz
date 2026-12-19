@@ -256,6 +256,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
   };
 
   const sendTextDirect = async (overrideMessage?: string) => {
+    if (busy) return;
     const trimmed = (overrideMessage ?? input).trim();
     if (!trimmed && stagedDocs.length === 0) return;
 
@@ -392,9 +393,17 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
               </button>
               <button
                 type="button"
-                onClick={() => void clearChatHistory(savedPlan.id)}
-                title="Limpiar conversación"
-                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-elevated hover:text-severity-high"
+                onClick={() => {
+                  setError(null);
+                  void clearChatHistory(savedPlan.id).catch((err) => {
+                    setError(
+                      err instanceof Error ? err.message : "No se pudo limpiar la conversación.",
+                    );
+                  });
+                }}
+                aria-label="Limpiar mensajes visibles"
+                title="Limpia los mensajes visibles (conserva el resumen clínico previo)"
+                className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-elevated hover:text-severity-high"
               >
                 <Trash2 className="size-3.5" aria-hidden="true" />
               </button>
@@ -481,7 +490,7 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
                       {msg.attachments.map((att) => (
                         <span
                           key={att.id}
-                          className="inline-flex items-center gap-1 rounded-lg bg-black/15 px-2 py-0.5 text-[10px] font-bold"
+                          className="inline-flex items-center gap-1 rounded-lg bg-fg-primary/15 px-2 py-0.5 text-[10px] font-bold"
                         >
                           <FileText className="size-3" aria-hidden="true" />
                           {att.fileName}
@@ -613,9 +622,9 @@ export function FamilyAgentChat({ savedPlan }: { savedPlan: SavedFamilyPlan }) {
               ref={attachLabelRef}
               htmlFor="kairos-chat-attach-input"
               className={cn(
-                "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-all",
+                "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-[background-color,border-color,box-shadow]",
                 attachGlow
-                  ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70 shadow-[0_0_24px_rgba(15,118,110,0.45)]"
+                  ? "animate-pulse border-accent-primary bg-accent-soft text-accent-primary ring-2 ring-accent-primary/70"
                   : "border-border-subtle bg-surface-card text-fg-primary hover:border-border-strong",
               )}
             >

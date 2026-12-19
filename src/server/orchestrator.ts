@@ -431,7 +431,7 @@ export async function runOrchestration(
     status: "done",
     round: 1,
     title: `Propuesta inicial de horario (${audit.round1Schedule.length} bloques)`,
-    summary: `Anclaje a desayuno (${request.mealSchedule.breakfast}), comida (${request.mealSchedule.lunch}), cena (${request.mealSchedule.dinner}) y descanso.`,
+    summary: `Anclaje a desayuno (${request.mealSchedule.breakfast}), almuerzo (${request.mealSchedule.lunch}), cena (${request.mealSchedule.dinner}) y descanso${(request.mealSchedule.extraMeals?.length ?? 0) > 0 ? ` · ${request.mealSchedule.extraMeals!.length} comida(s) extra` : ""}.`,
     reasoningSummary: "Agrupando tomas compatibles alrededor de las comidas cotidianas de la familia.",
     tool: "buildSchedule(meals)",
     durationMs: tAudit().elapsed,

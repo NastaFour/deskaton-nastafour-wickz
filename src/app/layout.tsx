@@ -69,6 +69,7 @@ const EMPTY_INITIAL_ACCOUNT_STATE: AccountStateResponse = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   let initialAccountState: AccountStateResponse = EMPTY_INITIAL_ACCOUNT_STATE;
+  let ssrFailed = false;
   try {
     const userId = await getSessionUserIdFromCookies();
     if (userId) {
@@ -76,6 +77,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       if (loaded) initialAccountState = loaded;
     }
   } catch {
+    ssrFailed = true;
     initialAccountState = EMPTY_INITIAL_ACCOUNT_STATE;
   }
 
@@ -86,7 +88,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       <body className="bg-surface-canvas text-fg-primary antialiased selection:bg-accent-soft selection:text-fg-primary">
         <MotionProvider>
-          <AccountProvider initialState={initialAccountState}>{children}</AccountProvider>
+          <AccountProvider initialState={initialAccountState} ssrFailed={ssrFailed}>
+            {children}
+          </AccountProvider>
         </MotionProvider>
       </body>
     </html>

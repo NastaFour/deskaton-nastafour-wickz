@@ -16,7 +16,9 @@ import { getSessionUserIdFromRequest } from "@/server/auth";
 import { DEFAULT_CUSTOM_CATEGORIES, fileCareStore, toLocalDateKey } from "@/server/care-store";
 import { runLiveContingencyAgent } from "@/server/contingency-ai-agent";
 import { resolveRequestGeminiApiKey, resolveRequestGeminiModel } from "@/server/gemini-client";
-import { guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+import { checkContentLengthLimit, guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+
+const MAX_CONTINGENCY_BODY_BYTES = 512 * 1024;
 
 const ContingencyRequestSchema = z.object({
   savedPlanId: z.string().min(1).max(100).optional(),
@@ -30,7 +32,8 @@ const ContingencyRequestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const blocked = guardApiMutation(request, "ai");
+  const blocked =
+    guardApiMutation(request, "ai") ?? checkContentLengthLimit(request, MAX_CONTINGENCY_BODY_BYTES);
   if (blocked) return blocked;
 
   try {
@@ -64,6 +67,10 @@ export async function POST(request: Request) {
         ? accountState.plans.find((p) => p.id === parsed.data.savedPlanId)
         : accountState?.plans.find((p) => p.id === accountState?.activePlanId) ??
           accountState?.plans[0];
+
+    if (accountState && parsed.data.savedPlanId && !targetSavedPlan) {
+      return NextResponse.json({ error: "Perfil familiar no encontrado." }, { status: 404 });
+    }
 
     const activePlan = targetSavedPlan?.plan ?? parsed.data.plan;
     if (!activePlan) {

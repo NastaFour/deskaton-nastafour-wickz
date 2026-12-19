@@ -11,7 +11,8 @@ import {
 } from "@/public";
 import { createDeterministicMedId, createDeterministicPatientId } from "./normalize";
 import { checkInteractionsFromSnapshotSync } from "./openfda";
-import { buildSchedule } from "./scheduler";
+import { checkAllergyConflicts } from "./allergies";
+import { auditAndResolveSchedule } from "./clinical-auditor";
 
 export const DEMO_PHOTO_FILES: ReadonlyArray<{
   id: string;
@@ -247,15 +248,34 @@ function buildFixture(profile: PatientProfile, source: MedicationItem[]): CarePl
     mealSchedule: { ...profile.mealSchedule },
   };
 
-  const { schedule, prnMedications } = buildSchedule(medications, patient.mealSchedule);
   const interactionReport = checkInteractionsFromSnapshotSync(medications);
+  const allergyConflicts = checkAllergyConflicts(patient.allergies, medications);
+  const audited = auditAndResolveSchedule(
+    medications,
+    patient.mealSchedule,
+    interactionReport.interactions,
+    allergyConflicts,
+  );
 
   return {
     patient,
     medications,
     interactions: interactionReport.interactions,
-    schedule,
-    prnMedications,
+    schedule: audited.finalSchedule,
+    prnMedications: audited.prnMedications,
+    ...(audited.vetoes.length > 0
+      ? {
+          scheduleVetoes: audited.vetoes.map((v) => ({
+            id: v.id,
+            rule: v.rule,
+            severity: v.severity,
+            reason: v.reason,
+            resolution: v.resolution,
+            ...(v.originalTime ? { originalTime: v.originalTime } : {}),
+            ...(v.adjustedTime ? { adjustedTime: v.adjustedTime } : {}),
+          })),
+        }
+      : {}),
     unverifiedMedications: interactionReport.unverifiedMedications,
     failedMedications: interactionReport.failedMedications,
     disclaimer: CLINICAL_DISCLAIMER,

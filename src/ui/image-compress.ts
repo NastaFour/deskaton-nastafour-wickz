@@ -76,28 +76,3 @@ export async function compressUploadedPhoto(file: File): Promise<PreparedPhoto> 
     URL.revokeObjectURL(objectUrl);
   }
 }
-
-export async function loadDemoPhoto(item: {
-  id: string;
-  label: string;
-  src: string;
-  mimeType: "image/png";
-}): Promise<PreparedPhoto> {
-  const response = await fetch(item.src);
-  if (!response.ok) {
-    throw new Error(`No se pudo cargar la foto de ejemplo (${item.label}).`);
-  }
-  const buffer = await response.arrayBuffer();
-  const base64 = arrayBufferToBase64(buffer);
-  const sizeKb = Math.max(1, Math.round(buffer.byteLength / 1024));
-
-  return {
-    id: item.id,
-    label: item.label,
-    previewUrl: item.src,
-    mimeType: item.mimeType,
-    base64,
-    sizeKb,
-    isDemo: true,
-  };
-}

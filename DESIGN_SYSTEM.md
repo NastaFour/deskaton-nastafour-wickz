@@ -36,7 +36,7 @@ allowed_edit_surfaces:
     - "src/print/**"
     - "panels/kairos/{icon.svg,index.html,styles.css}"
   phase2b_kinetic:
-    - "src/ui/{MotionProvider.tsx,LandingHeroStage.tsx,ScrollStoryShowcase.tsx,KairosWorkspace.tsx}"
+    - "src/ui/{MotionProvider.tsx,InteractiveHeroBackdrop.tsx,ScrollStoryShowcase.tsx,ScrollProgressBar.tsx,KairosWorkspace.tsx}"
   phase3_critics: []
 api_contract_paths:
   - "src/public/care-plan.ts"
@@ -50,7 +50,7 @@ api_contract_paths:
 ```yaml
 craft_budget:
   signature_skill: "scroll-animations + motion-accessibility"
-  focal_zone: "src/ui/LandingHeroStage.tsx + src/ui/CarePlanPreview.tsx (Interactive Before/After Stage + Refrigerator 4-Block Schedule Grid with B/N 1m Proof)"
+  focal_zone: "src/ui/InteractiveHeroBackdrop.tsx + src/ui/ScrollStoryShowcase.tsx + src/ui/CarePlanPreview.tsx (3-Zone Torn-Paper Parallax with CSS 3D Circadian Dial + Refrigerator 4-Block Schedule Grid)"
   kinetic_anchors:
     root: "[data-kinetic-root='fridge-schedule-stage']"
     items: "[data-kinetic-item='dose-block']"

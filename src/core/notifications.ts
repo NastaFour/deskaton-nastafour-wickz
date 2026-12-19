@@ -119,7 +119,7 @@ export function buildUpcomingNotifications(
   for (const dose of plan.schedule) {
     if (takenMap[dose.id]) continue;
     const doseMinutes = parseMinutes(dose.time);
-    const doseDate = new Date(
+    let doseDate = new Date(
       now.getFullYear(),
       now.getMonth(),
       now.getDate(),
@@ -128,6 +128,10 @@ export function buildUpcomingNotifications(
       0,
       0,
     );
+    // Roll early-morning doses forward to tomorrow when checking right before midnight (e.g. 23:58 -> 00:05).
+    if (doseDate.getTime() < now.getTime() - 120_000 && now.getHours() >= 20 && doseMinutes < 300) {
+      doseDate = new Date(doseDate.getTime() + 86_400_000);
+    }
 
     if (pref.leadMinutes > 0) {
       const fireAt = new Date(doseDate.getTime() - pref.leadMinutes * 60_000);

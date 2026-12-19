@@ -130,7 +130,7 @@ const SALT_SUFFIX_PATTERN =
 
 const INLINE_DOSAGE_PATTERN = /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|g|ml|ui|iu|%)\b/g;
 
-function stripDiacritics(value: string): string {
+export function stripDiacritics(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 

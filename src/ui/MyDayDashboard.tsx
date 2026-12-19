@@ -493,7 +493,7 @@ export function MyDayDashboard({
                 onOpenPlanInStudio(plan, activeSaved.planRef, activeSaved.id, activeSaved.label)
               }
               title="Ver información detallada, editar medicinas, recordatorios, PDFs imprimibles y panel de Deska"
-              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-accent-primary px-4 py-2 text-xs font-bold text-accent-foreground shadow-sm ring-1 ring-accent-primary/20 transition-all hover:bg-accent-hover hover:shadow-md"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-accent-primary px-4 py-2 text-xs font-bold text-accent-foreground shadow-sm ring-1 ring-accent-primary/20 transition-[background-color,box-shadow] hover:bg-accent-hover hover:shadow-md"
             >
               <FileText className="size-4 shrink-0" aria-hidden="true" />
               <span>Plan detallado, PDFs y Deska →</span>
@@ -586,6 +586,20 @@ export function MyDayDashboard({
                 </button>
               </div>
             </div>
+
+            {(plan.patient.mealSchedule.extraMeals?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-accent-primary/25 bg-accent-soft/50 px-3 py-2 text-[11px] font-bold text-fg-primary">
+                <span className="text-accent-primary">Comidas extra:</span>
+                {plan.patient.mealSchedule.extraMeals!.map((meal) => (
+                  <span
+                    key={meal.id}
+                    className="kairos-tabular rounded-full border border-border-subtle bg-surface-card px-2 py-0.5 text-fg-primary"
+                  >
+                    {meal.label} · {meal.time}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {scheduleMode === "calendar" ? (
               <InteractiveCareCalendar
@@ -687,7 +701,7 @@ export function MyDayDashboard({
                             className={cn(
                               "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors",
                               isTaken
-                                ? "bg-status-verified text-white"
+                                ? "bg-status-verified text-accent-foreground"
                                 : "border border-accent-primary/40 bg-accent-soft text-accent-primary hover:bg-accent-primary hover:text-accent-foreground",
                             )}
                           >
@@ -1193,11 +1207,23 @@ export function MyDayDashboard({
 
               <ul className="flex flex-col gap-2">
                 {visibleStockItems.map((item) => {
-                  const draftVal = stockDrafts[item.medicationId] ?? String(item.pillsRemaining);
+                  const draftKey = `${activeSaved.id}:${item.medicationId}`;
+                  const draftVal = stockDrafts[draftKey] ?? String(item.pillsRemaining);
+                  const clearDraft = () =>
+                    setStockDrafts((prev) => {
+                      if (!(draftKey in prev)) return prev;
+                      const copy = { ...prev };
+                      delete copy[draftKey];
+                      return copy;
+                    });
                   const commitDraft = (raw: string) => {
                     const num = Number.parseInt(raw, 10);
                     if (Number.isFinite(num) && num >= 0 && num <= 999 && num !== item.pillsRemaining) {
-                      void updateStock(activeSaved.id, item.medicationId, num);
+                      void updateStock(activeSaved.id, item.medicationId, num)
+                        .then(clearDraft)
+                        .catch(() => {
+                          // Keep user draft visible so they can retry on transient failure.
+                        });
                     }
                   };
                   return (
@@ -1228,11 +1254,11 @@ export function MyDayDashboard({
                           type="button"
                           onClick={() => {
                             const next = Math.max(0, item.pillsRemaining - 1);
-                            setStockDrafts((prev) => ({ ...prev, [item.medicationId]: String(next) }));
-                            void updateStock(activeSaved.id, item.medicationId, next);
+                            setStockDrafts((prev) => ({ ...prev, [draftKey]: String(next) }));
+                            void updateStock(activeSaved.id, item.medicationId, next).then(clearDraft).catch(() => undefined);
                           }}
                           aria-label={`Restar 1 unidad a ${item.brandName}`}
-                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-surface-card text-fg-secondary hover:border-border-strong hover:text-fg-primary"
+                          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-surface-card text-fg-secondary hover:border-border-strong hover:text-fg-primary"
                         >
                           <Minus className="size-3" aria-hidden="true" />
                         </button>
@@ -1243,7 +1269,7 @@ export function MyDayDashboard({
                           aria-label={`Pastillas de ${item.brandName}`}
                           value={draftVal}
                           onChange={(e) =>
-                            setStockDrafts((prev) => ({ ...prev, [item.medicationId]: e.target.value }))
+                            setStockDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))
                           }
                           onBlur={(e) => commitDraft(e.target.value)}
                           onKeyDown={(e) => {
@@ -1252,16 +1278,16 @@ export function MyDayDashboard({
                               commitDraft(draftVal);
                             }
                           }}
-                          className="kairos-tabular h-8 w-14 rounded-lg border border-border-subtle bg-surface-card px-1.5 text-center text-xs font-bold text-fg-primary"
+                          className="kairos-tabular h-9 w-14 rounded-lg border border-border-subtle bg-surface-card px-1.5 text-center text-xs font-bold text-fg-primary"
                         />
                         <button
                           type="button"
                           onClick={() => {
                             const next = Math.min(999, item.pillsRemaining + item.suggestedRefillCount);
-                            setStockDrafts((prev) => ({ ...prev, [item.medicationId]: String(next) }));
-                            void updateStock(activeSaved.id, item.medicationId, next);
+                            setStockDrafts((prev) => ({ ...prev, [draftKey]: String(next) }));
+                            void updateStock(activeSaved.id, item.medicationId, next).then(clearDraft).catch(() => undefined);
                           }}
-                          className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-surface-card px-2.5 text-[11px] font-bold text-fg-primary hover:border-accent-primary hover:text-accent-primary"
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-surface-card px-2.5 text-[11px] font-bold text-fg-primary hover:border-accent-primary hover:text-accent-primary"
                         >
                           <PackageCheck className="size-3" />
                           +30d

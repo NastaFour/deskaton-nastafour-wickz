@@ -1,6 +1,6 @@
 # DOCUMENTO DE REQUERIMIENTOS TÉCNICOS Y FUNCIONALES
 
-## CuidaBien — Kit Operativo de Medicación para Familias
+## KairosBy — Kit Operativo de Medicación para Familias
 
 ---
 
@@ -14,8 +14,8 @@ Desarrollar un sistema web y un *Community Panel* integrado en Deska que transfo
 
 * **Cuidador / Familiar (Usuario Principal):** Persona no técnica encargada de subir las fotografías de los medicamentos/recetas, configurar los horarios de comida del paciente, revisar el plan generado y descargar o imprimir el kit.
 * **Adulto Mayor (Beneficiario Final):** Consumidor del horario físico impreso en el refrigerador y portador de la tarjeta de emergencia. No interactúa necesariamente con la web.
-* **Pipeline de Agentes CuidaBien (Sistema Autónomo):** Conjunto de agentes especializados (Visión OCR, Verificador Farmacológico openFDA y Planificador de Tomas) que deciden, normalizan datos, consultan APIs externas y resuelven conflictos horarios sin intervención manual.
-* **Agentes Externos vía MCP (Dex / Deska):** Agentes dentro del ecosistema Deska que consumen las acciones expuestas por el panel de CuidaBien para consultar próximas tomas o verificar interacciones farmacológicas bajo demanda.
+* **Pipeline de Agentes KairosBy (Sistema Autónomo):** Conjunto de agentes especializados (Visión OCR, Verificador Farmacológico openFDA y Planificador de Tomas) que deciden, normalizan datos, consultan APIs externas y resuelven conflictos horarios sin intervención manual.
+* **Agentes Externos vía MCP (Dex / Deska):** Agentes dentro del ecosistema Deska que consumen las acciones expuestas por el panel de KairosBy para consultar próximas tomas o verificar interacciones farmacológicas bajo demanda.
 
 ---
 

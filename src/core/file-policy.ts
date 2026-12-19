@@ -161,14 +161,14 @@ export function validateClinicalFileMetadata(candidate: {
   const byExt = ext ? ALLOWED_EXTENSION_MAP[ext] : undefined;
   const byMimeCategory = mime ? ALLOWED_MIME_TO_CATEGORY[mime] : undefined;
 
-  if (!byExt && !byMimeCategory) {
+  if (!byExt) {
     return {
       allowed: false,
       reason: `Formato no compatible ("${candidate.fileName}"). Aceptamos PDF, JPG, PNG, WebP, HEIC, TXT, CSV, RTF y DOCX.`,
     };
   }
 
-  if (byExt && byMimeCategory && byExt.category !== byMimeCategory) {
+  if (byMimeCategory && byExt.category !== byMimeCategory) {
     return {
       allowed: false,
       reason: `La extensión de "${candidate.fileName}" no coincide con su tipo de archivo.`,
@@ -177,7 +177,7 @@ export function validateClinicalFileMetadata(candidate: {
 
   return {
     allowed: true,
-    category: byExt?.category ?? byMimeCategory!,
-    normalizedMime: mime && ALLOWED_MIME_TO_CATEGORY[mime] ? mime : byExt!.mime,
+    category: byExt.category,
+    normalizedMime: mime && ALLOWED_MIME_TO_CATEGORY[mime] ? mime : byExt.mime,
   };
 }

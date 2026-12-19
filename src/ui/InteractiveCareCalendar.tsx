@@ -99,6 +99,17 @@ export function InteractiveCareCalendar({
     plan.schedule[0] ? { dateKey: todayKey, dose: plan.schedule[0] } : null,
   );
 
+  useEffect(() => {
+    setSelectedSlot((prev) => {
+      if (!plan.schedule.length) return null;
+      if (prev) {
+        const refreshed = plan.schedule.find((d) => d.id === prev.dose.id);
+        if (refreshed) return { dateKey: prev.dateKey, dose: refreshed };
+      }
+      return { dateKey: todayKey, dose: plan.schedule[0]! };
+    });
+  }, [plan.schedule, todayKey]);
+
   const weekDays = useMemo(() => {
     const monday = addDays(getMondayOfWeek(today), weekOffset * 7);
     return Array.from({ length: 7 }, (_, i) => {
@@ -403,9 +414,12 @@ export function InteractiveCareCalendar({
                               isSelected && "ring-2 ring-accent-primary",
                             )}
                           >
-                            <div className="flex items-start justify-between gap-1">
-                              <span className="line-clamp-2 font-bold leading-tight">
-                                {primaryMed.name}
+                            <div className="flex items-start justify-between gap-1 overflow-hidden">
+                              <span
+                                title={primaryMed.name}
+                                className="min-w-0 truncate font-bold leading-tight"
+                              >
+                                {primaryMed.name.split(" (")[0]}
                               </span>
                               {taken && (
                                 <Check className="size-3.5 shrink-0 text-status-verified" aria-hidden="true" />

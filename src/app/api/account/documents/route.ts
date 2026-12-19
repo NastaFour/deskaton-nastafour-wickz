@@ -4,21 +4,26 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { UploadedClinicalFileSchema } from "@/public";
+import { THUMBNAIL_DATA_URL_REGEX, UploadedClinicalFileSchema } from "@/public";
 import { getSessionUserIdFromRequest } from "@/server/auth";
 import { fileCareStore } from "@/server/care-store";
 import { ClinicalDocumentError, processClinicalDocument } from "@/server/clinical-documents";
 import { resolveRequestGeminiApiKey, resolveRequestGeminiModel } from "@/server/gemini-client";
-import { guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+import {
+  checkContentLengthLimit,
+  guardApiMutation,
+  sanitizeErrorMessage,
+} from "@/server/http-security";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
+const MAX_UPLOAD_BODY_BYTES = 15 * 1024 * 1024;
 
 const PostDocumentBodySchema = z.object({
   savedPlanId: z.string().min(1).max(100),
   file: UploadedClinicalFileSchema,
   origin: z.enum(["intake", "chat", "expediente"]).optional(),
-  thumbnailDataUrl: z.string().max(32_000).optional(),
+  thumbnailDataUrl: z.string().max(32_000).regex(THUMBNAIL_DATA_URL_REGEX).optional(),
 });
 
 const DeleteDocumentBodySchema = z.object({
@@ -27,7 +32,7 @@ const DeleteDocumentBodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const blocked = guardApiMutation(request, "ai");
+  const blocked = guardApiMutation(request, "ai") ?? checkContentLengthLimit(request, MAX_UPLOAD_BODY_BYTES);
   if (blocked) return blocked;
 
   const userId = await getSessionUserIdFromRequest(request);

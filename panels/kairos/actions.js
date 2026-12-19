@@ -63,8 +63,8 @@
 
     if (includeActivePlan && window.KairosPanel) {
       const { plan } = await window.KairosPanel.getState();
-      if (plan && Array.isArray(plan.allergies || plan.patient?.allergies)) {
-        activeAllergies = plan.patient?.allergies || [];
+      if (plan && Array.isArray(plan.patient?.allergies)) {
+        activeAllergies = plan.patient.allergies;
       }
       if (plan && Array.isArray(plan.medications)) {
         for (const med of plan.medications) {
@@ -237,8 +237,9 @@
       };
     }
 
-    const claimedRef = String(input.claimed_plan_ref || "").trim().toUpperCase();
-    const claimedWeek = String(input.claimed_week_start || "").trim();
+    const safeInput = input && typeof input === "object" ? input : {};
+    const claimedRef = String(safeInput.claimed_plan_ref || "").trim().toUpperCase();
+    const claimedWeek = String(safeInput.claimed_week_start || "").trim();
     const activeWeek = window.KairosPanel.getSelectedPaperWeek
       ? window.KairosPanel.getSelectedPaperWeek()
       : core.currentPaperWeek();

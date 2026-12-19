@@ -64,12 +64,15 @@ export function compileWeeklyVisitPacket(
   let totalTaken = 0;
   let totalExpected = 0;
 
+  const activeDoseIds = new Set(plan.schedule.map((s) => s.id));
   for (let offset = -6; offset <= 0; offset += 1) {
     const day = new Date(referenceDate.getTime());
     day.setDate(day.getDate() + offset);
     const key = dateKeyFromDate(day);
     const entries = logsByDate.get(key) ?? [];
-    const takenCount = entries.filter((e) => e.status === "taken").length;
+    const takenCount = entries.filter(
+      (e) => e.status === "taken" && activeDoseIds.has(e.doseId),
+    ).length;
     totalTaken += takenCount;
     totalExpected += expectedPerDay;
     days.push({

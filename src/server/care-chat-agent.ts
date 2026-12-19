@@ -16,10 +16,13 @@ import {
   auditAndResolveSchedule,
   checkAllergyConflicts,
   checkInteractionsCore,
+  checkInteractionsFromSnapshotSync,
   evaluateContingencyEvent,
+  getNextDose,
   normalizeIngredientName,
   sanitizeForPromptContext,
   scanUntrustedText,
+  stripDiacritics,
   wrapUntrustedDataBoundary,
 } from "@/core";
 import {
@@ -34,12 +37,14 @@ import {
   type ContingencyAdjustedSlot,
   type DailyDoseLogEntry,
   type DoseBlock,
+  type ExtraMeal,
   type FamilyMemoryNote,
   type MemoryAudience,
   type MedicationStock,
 } from "@/public";
-import { CLINICAL_IMPERATIVE_REGEX, DOCTOR_QUESTION_PREFIX } from "./alert-writer";
+import { CLINICAL_IMPERATIVE_REGEX, DOCTOR_QUESTION_PREFIX, hasClinicalImperative } from "./alert-writer";
 import { estimateTokenCount } from "./ai-cache";
+import { normalizeMealSchedule, parseSpanishMealIntents } from "./meal-schedule-helpers";
 import {
   classifyGeminiFailure,
   getGeminiLightModel,
@@ -118,7 +123,7 @@ function sanitizeSafeReplyText(raw: string, fallback: string): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (!cleaned || CLINICAL_IMPERATIVE_REGEX.test(cleaned)) {
+  if (!cleaned || hasClinicalImperative(cleaned)) {
     return fallback;
   }
   return cleaned.slice(0, 1400);
@@ -127,7 +132,7 @@ function sanitizeSafeReplyText(raw: string, fallback: string): string {
 function sanitizeDoctorQuestion(raw: string | undefined | null): string | undefined {
   if (!raw || !raw.trim()) return undefined;
   const cleaned = raw.trim().replace(/\s+/g, " ");
-  if (CLINICAL_IMPERATIVE_REGEX.test(cleaned)) return undefined;
+  if (hasClinicalImperative(cleaned)) return undefined;
   const withoutPrefix = cleaned.replace(/^preguntar al m[eé]dico\s*:\s*/i, "").trim();
   if (withoutPrefix.length < 8) return undefined;
   return `${DOCTOR_QUESTION_PREFIX}${withoutPrefix}`.slice(0, 480);
@@ -165,17 +170,33 @@ const CHAT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "update_meal_schedule",
     description:
-      "Actualiza los horarios de desayuno, comida, cena o dormir y recalcula todo el horario respetando reglas clínicas de absorción.",
+      "Actualiza los horarios de desayuno, almuerzo, cena o dormir y recalcula todo el horario respetando reglas clínicas de absorción.",
     parametersJsonSchema: {
       type: "object",
       properties: {
         breakfast: { type: "string", description: "Hora HH:MM de desayuno." },
-        lunch: { type: "string", description: "Hora HH:MM de comida." },
+        lunch: { type: "string", description: "Hora HH:MM de almuerzo." },
         dinner: { type: "string", description: "Hora HH:MM de cena." },
         bedtime: { type: "string", description: "Hora HH:MM de dormir." },
         reason: { type: "string", description: "Motivo del ajuste." },
       },
       required: ["reason"],
+    },
+  },
+  {
+    name: "manage_extra_meal",
+    description:
+      "Registra, actualiza o elimina una comida fuera de horario (merienda, colación, snack, tentempié o comida adicional) en el perfil familiar.",
+    parametersJsonSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["add", "update", "remove"] },
+        id: { type: "string", description: "ID de la comida extra (opcional para update/remove; también puedes indicar label)." },
+        label: { type: "string", description: "Nombre breve, ej. 'Merienda', 'Colación', 'Snack', 'Comida fuera de horario'." },
+        time: { type: "string", description: "Hora HH:MM (24h). Requerida para add." },
+        reason: { type: "string", description: "Motivo breve del registro." },
+      },
+      required: ["action", "reason"],
     },
   },
   {
@@ -325,6 +346,7 @@ const CHAT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 interface MutableToolState {
   plan: CarePlan;
   planChanged: boolean;
+  medsChanged?: boolean;
   stock: Record<string, MedicationStock>;
   stockChanged: boolean;
   memoryNotes: FamilyMemoryNote[];
@@ -418,14 +440,18 @@ export async function executeChatToolCall(
           : slot,
       ),
     );
-    // Persist updated clock time into preferredTimes so later meal changes keep user's exact override.
-    const nextMedications = state.plan.medications.map((m) => {
-      if (!affectedIds.has(m.id)) return m;
-      const timesForMed = nextSchedule
-        .filter((s) => s.medications.some((entry) => entry.medicationId === m.id))
-        .map((s) => s.time);
-      return timesForMed.length > 0 ? { ...m, preferredTimes: timesForMed.slice(0, 6) } : m;
-    });
+    // Persist updated clock time into preferredTimes only for single-medication slots so
+    // moving a consolidated slot never detaches unrelated meds from meal recalculations.
+    const isConsolidatedSlot = target.medications.length > 1;
+    const nextMedications = isConsolidatedSlot
+      ? state.plan.medications
+      : state.plan.medications.map((m) => {
+          if (!affectedIds.has(m.id)) return m;
+          const timesForMed = nextSchedule
+            .filter((s) => s.medications.some((entry) => entry.medicationId === m.id))
+            .map((s) => s.time);
+          return timesForMed.length > 0 ? { ...m, preferredTimes: timesForMed.slice(0, 6) } : m;
+        });
     const allergyConflicts = checkAllergyConflicts(state.plan.patient.allergies, nextMedications);
     const audited = auditAndResolveSchedule(
       nextMedications,
@@ -465,17 +491,18 @@ export async function executeChatToolCall(
       return { ok: false, error: "Motivo bloqueado por seguridad." };
     }
     const prevMeals = state.plan.patient.mealSchedule;
-    const candidate = {
+    const baseCandidate = {
       breakfast: getStringArg(args, "breakfast") ?? prevMeals.breakfast,
       lunch: getStringArg(args, "lunch") ?? prevMeals.lunch,
       dinner: getStringArg(args, "dinner") ?? prevMeals.dinner,
       bedtime: getStringArg(args, "bedtime") ?? prevMeals.bedtime,
     };
-    for (const val of Object.values(candidate)) {
+    for (const val of Object.values(baseCandidate)) {
       if (!TIME_HHMM_REGEX.test(val)) {
         return { ok: false, error: "Formato de hora inválido; usa HH:MM." };
       }
     }
+    const candidate = normalizeMealSchedule(baseCandidate, prevMeals.extraMeals);
     const allergyConflicts = checkAllergyConflicts(
       state.plan.patient.allergies,
       state.plan.medications,
@@ -504,7 +531,7 @@ export async function executeChatToolCall(
     state.planChanged = true;
     state.toolExecutions.push({
       tool: name,
-      summary: `Recalculó el horario según comidas (Desayuno ${candidate.breakfast}, Comida ${candidate.lunch}, Cena ${candidate.dinner})`,
+      summary: `Recalculó el horario según comidas (Desayuno ${candidate.breakfast}, Almuerzo ${candidate.lunch}, Cena ${candidate.dinner})`,
       before: `Desayuno ${prevMeals.breakfast}`,
       after: `Desayuno ${candidate.breakfast}`,
       status: "applied",
@@ -515,6 +542,118 @@ export async function executeChatToolCall(
       scheduleCount: audited.finalSchedule.length,
       vetoesResolved: audited.vetoes.length,
     };
+  }
+
+  if (name === "manage_extra_meal") {
+    const action = getStringArg(args, "action");
+    const id = getStringArg(args, "id");
+    const rawLabel = getStringArg(args, "label");
+    const rawTime = getStringArg(args, "time");
+    const reason = getStringArg(args, "reason");
+    if (hasQuarantinedArg(rawLabel, reason)) {
+      return { ok: false, error: "Etiqueta o motivo bloqueado por seguridad." };
+    }
+    const prevMeals = state.plan.patient.mealSchedule;
+    const currentExtras: ExtraMeal[] = [...(prevMeals.extraMeals ?? [])];
+    const cleanLabel = rawLabel ? scanUntrustedText(rawLabel).sanitizedText.trim().slice(0, 60) : "";
+
+    if (action === "add") {
+      const label = cleanLabel || "Comida fuera de horario";
+      if (!rawTime || !TIME_HHMM_REGEX.test(rawTime)) {
+        return { ok: false, error: "Formato de hora inválido; usa HH:MM." };
+      }
+      const existingBySameLabel = currentExtras.find(
+        (m) => m.label.toLowerCase() === label.toLowerCase(),
+      );
+      if (!existingBySameLabel && currentExtras.length >= 6) {
+        return { ok: false, error: "Límite de 6 comidas fuera de horario alcanzado." };
+      }
+      let nextExtras: ExtraMeal[];
+      if (existingBySameLabel && existingBySameLabel.time === rawTime) {
+        return { ok: true, alreadyExists: true, extraMeals: currentExtras };
+      }
+      if (existingBySameLabel) {
+        nextExtras = currentExtras.map((m) =>
+          m.id === existingBySameLabel.id ? { ...m, label, time: rawTime } : m,
+        );
+      } else {
+        const nextId = `extra-${crypto.randomUUID().slice(0, 8)}`;
+        nextExtras = [...currentExtras, { id: nextId, label, time: rawTime }];
+      }
+      const updatedMeals = normalizeMealSchedule(prevMeals, nextExtras);
+      state.plan = {
+        ...state.plan,
+        patient: { ...state.plan.patient, mealSchedule: updatedMeals },
+      };
+      state.planChanged = true;
+      state.toolExecutions.push({
+        tool: name,
+        summary: `Registró comida fuera de horario: ${label} (${rawTime})`,
+        after: `${label} ${rawTime}`,
+        status: "applied",
+      });
+      return { ok: true, extraMeals: updatedMeals.extraMeals ?? [] };
+    }
+
+    if (action === "update") {
+      const target = currentExtras.find(
+        (m) =>
+          (id && m.id === id) ||
+          (cleanLabel && m.label.toLowerCase() === cleanLabel.toLowerCase()),
+      );
+      if (!target) {
+        return { ok: false, error: "Comida fuera de horario no encontrada." };
+      }
+      if (rawTime && !TIME_HHMM_REGEX.test(rawTime)) {
+        return { ok: false, error: "Formato de hora inválido; usa HH:MM." };
+      }
+      const nextLabel = cleanLabel || target.label;
+      const nextTime = rawTime || target.time;
+      const nextExtras = currentExtras.map((m) =>
+        m.id === target.id ? { ...m, label: nextLabel, time: nextTime } : m,
+      );
+      const updatedMeals = normalizeMealSchedule(prevMeals, nextExtras);
+      state.plan = {
+        ...state.plan,
+        patient: { ...state.plan.patient, mealSchedule: updatedMeals },
+      };
+      state.planChanged = true;
+      state.toolExecutions.push({
+        tool: name,
+        summary: `Actualizó comida fuera de horario: ${nextLabel} (${nextTime})`,
+        before: `${target.label} ${target.time}`,
+        after: `${nextLabel} ${nextTime}`,
+        status: "applied",
+      });
+      return { ok: true, extraMeals: updatedMeals.extraMeals ?? [] };
+    }
+
+    if (action === "remove") {
+      const target = currentExtras.find(
+        (m) =>
+          (id && m.id === id) ||
+          (cleanLabel && m.label.toLowerCase() === cleanLabel.toLowerCase()),
+      );
+      if (!target) {
+        return { ok: false, error: "Comida fuera de horario no encontrada." };
+      }
+      const nextExtras = currentExtras.filter((m) => m.id !== target.id);
+      const updatedMeals = normalizeMealSchedule(prevMeals, nextExtras);
+      state.plan = {
+        ...state.plan,
+        patient: { ...state.plan.patient, mealSchedule: updatedMeals },
+      };
+      state.planChanged = true;
+      state.toolExecutions.push({
+        tool: name,
+        summary: `Eliminó comida fuera de horario: ${target.label} (${target.time})`,
+        before: `${target.label} ${target.time}`,
+        status: "applied",
+      });
+      return { ok: true, extraMeals: updatedMeals.extraMeals ?? [] };
+    }
+
+    return { ok: false, error: "Acción inválida para manage_extra_meal." };
   }
 
   if (name === "update_medication_dosage") {
@@ -597,6 +736,21 @@ export async function executeChatToolCall(
     }
 
     const existing = [...(state.plan.patient.clinicalAttributes ?? [])];
+    const seenAllergyLabels = new Set(
+      existing.filter((a) => a.category === "allergy").map((a) => a.label.trim().toLowerCase()),
+    );
+    for (const legacyLabel of state.plan.patient.allergies) {
+      const cleanLegacy = legacyLabel.trim();
+      if (!cleanLegacy || seenAllergyLabels.has(cleanLegacy.toLowerCase())) continue;
+      seenAllergyLabels.add(cleanLegacy.toLowerCase());
+      existing.push({
+        id: `attr-legacy-${crypto.randomUUID().slice(0, 8)}`,
+        label: cleanLegacy,
+        category: "allergy",
+        source: "user",
+        updatedAt: new Date().toISOString(),
+      });
+    }
     if (action === "delete") {
       const nextAttrs = existing.filter(
         (a) => a.id !== attributeId && a.label.toLowerCase() !== label.toLowerCase(),
@@ -1010,6 +1164,7 @@ export async function executeChatToolCall(
       })),
     };
     state.planChanged = true;
+    state.medsChanged = true;
 
     const pillsRemaining =
       typeof args.pillsRemaining === "number" &&
@@ -1060,13 +1215,27 @@ function buildStableContextEnvelope(input: ChatAgentInput) {
         phone: sanitizeForPromptContext(input.plan.patient.emergencyContact.phone, 40),
       },
       alergias: input.plan.patient.allergies.map((a) => sanitizeForPromptContext(a, 80)),
-      atributosClinicos: (input.plan.patient.clinicalAttributes ?? []).map((attr) => ({
+      atributosClinicos: (input.plan.patient.clinicalAttributes ?? []).map(({ updatedAt: _u, ...attr }) => ({
         ...attr,
         label: sanitizeForPromptContext(attr.label, 120),
         ...(attr.reaction ? { reaction: sanitizeForPromptContext(attr.reaction, 240) } : {}),
         ...(attr.notes ? { notes: sanitizeForPromptContext(attr.notes, 300) } : {}),
       })),
-      comidas: input.plan.patient.mealSchedule,
+      comidas: {
+        breakfast: input.plan.patient.mealSchedule.breakfast,
+        lunch: input.plan.patient.mealSchedule.lunch,
+        dinner: input.plan.patient.mealSchedule.dinner,
+        bedtime: input.plan.patient.mealSchedule.bedtime,
+        ...(input.plan.patient.mealSchedule.extraMeals?.length
+          ? {
+              comidasFueraDeHorario: input.plan.patient.mealSchedule.extraMeals.map((m) => ({
+                id: m.id,
+                nombre: sanitizeForPromptContext(m.label, 60),
+                hora: m.time,
+              })),
+            }
+          : {}),
+      },
       ...(input.plan.patient.clinicalHistory
         ? { antecedentes: sanitizeForPromptContext(input.plan.patient.clinicalHistory, 1000) }
         : {}),
@@ -1440,12 +1609,88 @@ export async function runFamilyChatAgent(
         }
       }
 
+      if (toolState.medsChanged) {
+        let interactionReport;
+        try {
+          interactionReport = await checkInteractionsCore(toolState.plan.medications, {
+            timeoutMs: 2000,
+          });
+          if (interactionReport.failedMedications.length > 0) {
+            const snap = checkInteractionsFromSnapshotSync(toolState.plan.medications);
+            const mergedMap = new Map(
+              [...toolState.plan.interactions, ...snap.interactions, ...interactionReport.interactions].map(
+                (alert) => [alert.id, alert],
+              ),
+            );
+            interactionReport = {
+              ...interactionReport,
+              interactions: Array.from(mergedMap.values()),
+            };
+          }
+        } catch {
+          const snap = checkInteractionsFromSnapshotSync(toolState.plan.medications);
+          const mergedMap = new Map(
+            [...toolState.plan.interactions, ...snap.interactions].map((alert) => [alert.id, alert]),
+          );
+          interactionReport = {
+            ...snap,
+            interactions: Array.from(mergedMap.values()),
+          };
+        }
+        const allergyConflicts = checkAllergyConflicts(
+          toolState.plan.patient.allergies,
+          toolState.plan.medications,
+        );
+        const reAudited = auditAndResolveSchedule(
+          toolState.plan.medications,
+          toolState.plan.patient.mealSchedule,
+          interactionReport.interactions,
+          allergyConflicts,
+        );
+        toolState.plan = {
+          ...toolState.plan,
+          interactions: interactionReport.interactions,
+          unverifiedMedications: interactionReport.unverifiedMedications,
+          failedMedications: interactionReport.failedMedications,
+          schedule: reAudited.finalSchedule,
+          prnMedications: reAudited.prnMedications,
+          scheduleVetoes: reAudited.vetoes.map((v) => ({
+            id: v.id,
+            rule: v.rule,
+            severity: v.severity,
+            reason: v.reason,
+            resolution: v.resolution,
+            ...(v.originalTime ? { originalTime: v.originalTime } : {}),
+            ...(v.adjustedTime ? { adjustedTime: v.adjustedTime } : {}),
+          })),
+        };
+        for (const alert of interactionReport.interactions) {
+          if (alert.severity === "alta") bumpRisk(toolState, "alto");
+          else if (alert.severity === "moderada") bumpRisk(toolState, "moderado");
+          const safeQ = sanitizeDoctorQuestion(alert.summaryForDoctor);
+          if (safeQ && !toolState.doctorQuestions.includes(safeQ)) {
+            toolState.doctorQuestions.push(safeQ);
+          }
+        }
+      }
+
       const fallbackReply =
         toolState.toolExecutions.length > 0
           ? `Listo. Ejecuté ${toolState.toolExecutions.length} actualización(es) sobre el plan de ${toolState.plan.patient.name}.`
           : `Revisé el esquema actual de ${toolState.plan.patient.name} sin detectar cambios necesarios.`;
 
       const safeReply = sanitizeSafeReplyText(finalText, fallbackReply);
+      const replyShield = scanUntrustedText(safeReply);
+      const finalSafeReply =
+        replyShield.status === "QUARANTINED"
+          ? fallbackReply
+          : sanitizeSafeReplyText(
+              safeReply
+                .split("\n")
+                .map((line) => (line.trim() ? scanUntrustedText(line).sanitizedText : ""))
+                .join("\n"),
+              fallbackReply,
+            );
       const docQ = sanitizeDoctorQuestion(toolState.doctorQuestions[0]);
 
       return {
@@ -1453,7 +1698,7 @@ export async function runFamilyChatAgent(
           id: `msg-${crypto.randomUUID().slice(0, 8)}`,
           role: "assistant",
           createdAt: new Date().toISOString(),
-          text: safeReply,
+          text: finalSafeReply,
           modelUsed: activeModelName,
           poweredBy: "gemini_agent",
           riskLevel: toolState.highestRisk,
@@ -1517,7 +1762,7 @@ export async function runFamilyChatAgent(
           contextLimitReached,
         };
       }
-      const fallback = buildDeterministicFallbackResult(
+      const fallback = await buildDeterministicFallbackResult(
         input,
         safeUserText,
         toolState,
@@ -1528,7 +1773,7 @@ export async function runFamilyChatAgent(
     }
   }
 
-  return buildDeterministicFallbackResult(
+  return await buildDeterministicFallbackResult(
     input,
     safeUserText,
     toolState,
@@ -1537,16 +1782,118 @@ export async function runFamilyChatAgent(
   );
 }
 
-function buildDeterministicFallbackResult(
+async function buildDeterministicFallbackResult(
   input: ChatAgentInput,
   safeUserText: string,
   toolState: MutableToolState,
   fallbackReason: string,
   estimatedPromptTokens = 0,
-): ChatAgentResult {
+): Promise<ChatAgentResult> {
+  const mealIntent = parseSpanishMealIntents(safeUserText);
+  const hasCoreMealUpdate = Object.keys(mealIntent.coreUpdates).length > 0;
+  if (
+    hasCoreMealUpdate ||
+    mealIntent.addExtraMeals.length > 0 ||
+    mealIntent.removeExtraMealLabels.length > 0
+  ) {
+    if (hasCoreMealUpdate) {
+      await executeChatToolCall(
+        "update_meal_schedule",
+        {
+          ...mealIntent.coreUpdates,
+          reason: "Ajuste de comidas solicitado en el chat familiar.",
+        },
+        toolState,
+      );
+    }
+    for (const extra of mealIntent.addExtraMeals) {
+      await executeChatToolCall(
+        "manage_extra_meal",
+        {
+          action: "add",
+          label: extra.label,
+          time: extra.time,
+          reason: "Comida fuera de horario registrada desde el chat familiar.",
+        },
+        toolState,
+      );
+    }
+    for (const label of mealIntent.removeExtraMealLabels) {
+      await executeChatToolCall(
+        "manage_extra_meal",
+        {
+          action: "remove",
+          label,
+          reason: "Comida fuera de horario eliminada desde el chat familiar.",
+        },
+        toolState,
+      );
+    }
+    if (toolState.toolExecutions.length > 0) {
+      return {
+        assistantMessage: {
+          id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+          role: "assistant",
+          createdAt: new Date().toISOString(),
+          text: `Listo. ${toolState.toolExecutions.map((t) => t.summary).join(". ")}.`,
+          poweredBy: "clinical_engine",
+          fallbackReason,
+          riskLevel: "bajo",
+          toolExecutions: toolState.toolExecutions,
+        },
+        mutatedPlan: toolState.planChanged ? toolState.plan : null,
+        mutatedStock: toolState.stockChanged ? toolState.stock : null,
+        mutatedMemoryNotes: toolState.memoryChanged ? toolState.memoryNotes : null,
+        memoryIdsSaved: toolState.memoryIdsSaved,
+        doseStatusUpdates: toolState.doseStatusUpdates,
+        todayAdjustedSlots: toolState.todayAdjustedSlots,
+        riskLevel: "bajo",
+        tokenUsage: { estimatedPromptTokens },
+      };
+    }
+  }
   const takenIds = input.takenLogsToday
     .filter((l) => l.status === "taken")
     .map((l) => l.doseId);
+  const plainMsg = stripDiacritics(safeUserText).toLowerCase().trim();
+  const isGreetingOrSchedule =
+    /^(?:hola+|buenos?\s+(?:dias?|tardes?|noches?)|que\s+tal|hey|gracias|ok|listo|perfecto)[!.,?\s]*$/i.test(
+      plainMsg,
+    ) ||
+    /\b(?:que\s+toma\s+sigue|cual\s+(?:es\s+)?(?:la\s+|mi\s+)?(?:proxima|siguiente)\s+toma|a\s+que\s+hora\s+(?:toca|es\s+la\s+toma|me\s+toca|le\s+toca)|que\s+sigue\s+hoy|que\s+falta\s+hoy|horario\s+de\s+hoy)\b/i.test(
+      plainMsg,
+    );
+
+  if (isGreetingOrSchedule) {
+    const takenIso = new Date().toISOString();
+    const takenMap: Record<string, string> = Object.fromEntries(takenIds.map((id) => [id, takenIso]));
+    const [hh, mm] = input.currentTimeHHMM.split(":").map((n) => Number.parseInt(n, 10) || 0);
+    const refNow = new Date();
+    refNow.setHours(hh ?? 8, mm ?? 0, 0, 0);
+    const next = getNextDose(toolState.plan, takenMap, refNow);
+    const nextText = next.nextDose
+      ? `Siguiente toma (${next.isTomorrow ? "mañana" : "hoy"} ${next.nextDose.time}): ${next.nextDose.medications.map((m) => `${m.name} ${m.dosage}`).join(" + ")}.`
+      : `Todas las tomas programadas de hoy están listas.`;
+    return {
+      assistantMessage: {
+        id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        text: `Hola, estoy revisando el plan de ${toolState.plan.patient.name}. ${nextText} Llevas ${next.completedToday} de ${next.totalToday} tomas hoy.`,
+        poweredBy: "clinical_engine",
+        fallbackReason,
+        riskLevel: "bajo",
+      },
+      mutatedPlan: null,
+      mutatedStock: null,
+      mutatedMemoryNotes: null,
+      memoryIdsSaved: [],
+      doseStatusUpdates: [],
+      todayAdjustedSlots: [],
+      riskLevel: "bajo",
+      tokenUsage: { estimatedPromptTokens },
+    };
+  }
 
   const det = evaluateContingencyEvent({
     plan: toolState.plan,

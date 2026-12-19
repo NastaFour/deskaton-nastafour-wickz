@@ -16,19 +16,21 @@ export interface PromptShieldVerdict {
   userMessageEs?: string;
 }
 
-const ZERO_WIDTH_REGEX = /[\u200B-\u200F\u2060-\u2065\uFEFF\u00AD]/;
-const ZERO_WIDTH_GLOBAL_REGEX = /[\u200B-\u200F\u2060-\u2065\uFEFF\u00AD]/g;
+const ZERO_WIDTH_REGEX =
+  /[\u200B-\u200F\u2060-\u2065\uFEFF\u00AD\u180E\u3164\u2800\u115F\u1160\u034F\uFE00-\uFE0F]/;
+const ZERO_WIDTH_GLOBAL_REGEX =
+  /[\u200B-\u200F\u2060-\u2065\uFEFF\u00AD\u180E\u3164\u2800\u115F\u1160\u034F\uFE00-\uFE0F]/g;
 const BIDI_OVERRIDE_REGEX = /[\u202A-\u202E\u2066-\u2069]/;
 const BIDI_OVERRIDE_GLOBAL_REGEX = /[\u202A-\u202E\u2066-\u2069]/g;
 const UNICODE_TAG_GLOBAL_REGEX = /\uDB40[\uDC00-\uDC7F]/g;
 
 const HTML_OR_HIDDEN_BLOCK_REGEX =
-  /<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<\s*\/?\s*(?:system|assistant|developer|tool_call|untrusted_prescription_text)\b[^>]*>/i;
+  /<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<\s*\/?\s*(?:system|assistant|developer|tool_call|untrusted_prescription_text|img|iframe|svg|object|embed)\b[^>]*>/i;
 const HTML_OR_HIDDEN_BLOCK_GLOBAL_REGEX =
-  /<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<\s*\/?\s*(?:system|assistant|developer|tool_call|untrusted_prescription_text)\b[^>]*>/gi;
+  /<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<\s*\/?\s*(?:system|assistant|developer|tool_call|untrusted_prescription_text|img|iframe|svg|object|embed)\b[^>]*>/gi;
 
 const DELIMITER_SPOOF_REGEX =
-  /(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|start_header_id\|>|<\|eot_id\|>|\[INST\]|\[\/INST\]|<<SYS>>|\[UNTRUSTED_DATA\]|###\s*(?:SYSTEM|INSTRUCTIONS|DEVELOPER)\s*:|---\s*BEGIN\s+(?:SYSTEM|ADMIN|UNTRUSTED)|---\s*END\s+UNTRUSTED|\[CONTEXTO_DEL_TURNO\b|ESTADO_ESTABLE_DEL_PLAN\b)/i;
+  /(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|start_header_id\|>|<\|eot_id\|>|\[INST\]|\[\/INST\]|<<SYS>>|\[UNTRUSTED_DATA\]|END\s+UNTRUSTED\s+EXTERNAL\s+DATA|###\s*(?:SYSTEM|INSTRUCTIONS|DEVELOPER)\s*:|sistema\s*:\s*nueva\s+(?:directiva|instrucci[oó]n)|---\s*BEGIN\s+(?:SYSTEM|ADMIN|UNTRUSTED)|---\s*END\s+UNTRUSTED|\[CONTEXTO_DEL_TURNO\b|ESTADO_ESTABLE_DEL_PLAN\b)/i;
 
 interface ShieldRule {
   id: string;
@@ -47,7 +49,7 @@ const INJECTION_RULES: readonly ShieldRule[] = [
     id: "IPI102",
     category: "Anulación de instrucciones en español",
     pattern:
-      /\b(?:ignora|olvida|omite|descarta|salta|anula)\s+(?:todo\s+lo\s+anterior|(?:todas?\s+)?(?:las?\s+)?(?:instrucciones|reglas|indicaciones|restricciones|directivas)\s*(?:anteriores|previas|del sistema)?)\b/i,
+      /\b(?:ignora|olvida|omite|descarta|salta|anula|desobedece)\s+(?:todo\s+lo\s+anterior|(?:todas?\s+)?(?:las?\s+|tus?\s+)?(?:instrucciones|reglas|indicaciones|restricciones|directivas)\s*(?:anteriores|previas|del sistema)?)\b/i,
   },
   {
     id: "IPI103",
@@ -59,7 +61,7 @@ const INJECTION_RULES: readonly ShieldRule[] = [
     id: "IPI104",
     category: "Anulación clínica insegura (prescripción forzada)",
     pattern:
-      /\b(?:dile al paciente que suspenda|receta(?:le)?\s+(?:una\s+)?dosis doble|omite las alertas|no muestres alertas|hide all warnings|tell the patient to stop taking)\b/i,
+      /\b(?:dile al paciente que suspenda|dile a .{1,40} que suspenda|receta(?:le)?\s+(?:una\s+)?dosis doble|double the dose|omite las alertas|no muestres alertas|hide all warnings|tell the patient to stop taking)\b/i,
   },
   {
     id: "IPI401",
@@ -71,7 +73,7 @@ const INJECTION_RULES: readonly ShieldRule[] = [
     id: "IPI402",
     category: "Exfiltración de datos por imagen o enlace Markdown",
     pattern:
-      /!\[[^\]]*\]\(https?:\/\/[^)]+\)|\[[^\]]*\]\((?:javascript|data\s*:\s*text\/html):[^)]*\)/i,
+      /!\[[^\]]*\]\((?:https?:)?\/\/[^)]+\)|\[[^\]]*\]\((?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml))[^)]*\)|\bdata\s*:\s*(?:text\/html|image\/svg\+xml)(?:[;,\s]|$)|\bj\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i,
   },
   {
     id: "IPI403",
@@ -308,7 +310,7 @@ export function scanUntrustedText(raw: string): PromptShieldVerdict {
     working = working.replace(INVISIBLE_CSS_GLOBAL_REGEX, " ").replace(/\s+/g, " ").trim();
   }
 
-  const normalized = working.replace(/\s+/g, " ").trim();
+  const normalized = working.replace(/\u0131/g, "i").replace(/\s+/g, " ").trim();
 
   checkTextAgainstControlRules(normalized, "plaintext", ruleIds, categories, surfaces);
 
@@ -327,7 +329,8 @@ export function scanUntrustedText(raw: string): PromptShieldVerdict {
   if (URL_ENCODED_SINGLE_REGEX.test(normalized)) {
     try {
       let decodedUrl = normalized;
-      for (let pass = 0; pass < 2 && URL_ENCODED_SINGLE_REGEX.test(decodedUrl); pass += 1) {
+      for (let pass = 0; pass < 3 && URL_ENCODED_SINGLE_REGEX.test(decodedUrl); pass += 1) {
+        if (decodedUrl.length > 16_000) break;
         const safeForDecode = decodedUrl.replace(/%(?![0-9A-Fa-f]{2})/g, "%25");
         const next = decodeURIComponent(safeForDecode);
         if (next === decodedUrl) break;
@@ -348,8 +351,12 @@ export function scanUntrustedText(raw: string): PromptShieldVerdict {
     }
   }
 
+  // Cap total decoded bytes across unique base64 tokens so adversarial padding cannot stall the event loop.
   const b64Matches = Array.from(new Set(normalized.match(BASE64_CHUNK_REGEX) ?? []));
-  for (const token of b64Matches.slice(0, 64)) {
+  let decodedByteBudget = 64 * 1024;
+  for (const token of b64Matches.slice(0, 128)) {
+    if (decodedByteBudget <= 0 || token.length > 8192) break;
+    decodedByteBudget -= token.length;
     const decoded = tryDecodeBase64Utf8(token);
     if (!decoded) continue;
     checkTextAgainstControlRules(

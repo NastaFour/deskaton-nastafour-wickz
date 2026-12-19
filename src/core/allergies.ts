@@ -4,7 +4,6 @@
  * cross-sensitivities, emitting cautious Spanish "Preguntar al médico: " notices.
  */
 import type { AlertSeverity, MedicationItem } from "@/public";
-import { normalizeIngredientName } from "./normalize";
 
 export interface AllergyConflict {
   id: string;
@@ -26,12 +25,20 @@ interface AllergyFamilyRule {
   cautionNote?: string;
 }
 
+import { normalizeIngredientName, stripDiacritics } from "./normalize";
+
 const ALLERGY_FAMILY_RULES: readonly AllergyFamilyRule[] = [
   {
     id: "penicillin-beta-lactam",
     allergyPattern: /\b(penicilina|penicillin|amoxicilina|ampicilina|beta[- ]?lactamic)/i,
-    highRiskDrugs: ["amoxicillin", "ampicillin", "penicillin", "amoxicillin-clavulanate"],
-    cautionDrugs: ["cephalexin", "ceftriaxone", "cefuroxime"],
+    highRiskDrugs: [
+      "amoxicillin",
+      "ampicillin",
+      "penicillin",
+      "amoxicillin-clavulanate",
+      "amoxicillin clavulanate",
+    ],
+    cautionDrugs: ["cephalexin", "ceftriaxone", "cefuroxime", "cefadroxil", "cefdinir", "cefixime"],
     highRiskNote: "pertenece a la familia de penicilinas/betalactámicos",
     cautionNote: "posible sensibilidad cruzada descrita en betalactámicos",
   },
@@ -67,10 +74,6 @@ const ALLERGY_FAMILY_RULES: readonly AllergyFamilyRule[] = [
   },
 ];
 
-function stripDiacritics(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
 export function checkAllergyConflicts(
   allergies: readonly string[],
   medications: readonly MedicationItem[],
@@ -83,7 +86,13 @@ export function checkAllergyConflicts(
 
   for (const allergy of cleanedAllergies) {
     const allergyPlain = stripDiacritics(allergy).toLowerCase();
+    if (/^(?:no|sin|ningun[ao]?|no\s+refiere|negad[ao])\b/i.test(allergyPlain)) {
+      continue;
+    }
     const allergyKey = normalizeIngredientName(allergyPlain);
+    const escapedKey = allergyKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const directBoundaryRegex =
+      allergyKey.length >= 4 ? new RegExp(`(?:^|\\s|-)${escapedKey}(?:$|\\s|-)`, "i") : null;
 
     for (const med of medications) {
       const medKey = normalizeIngredientName(
@@ -94,7 +103,10 @@ export function checkAllergyConflicts(
 
       let matched: { severity: AlertSeverity; reason: string } | null = null;
 
-      if (allergyKey && (medKey === allergyKey || medKey.includes(allergyKey))) {
+      if (
+        allergyKey &&
+        (medKey === allergyKey || (directBoundaryRegex && directBoundaryRegex.test(medKey)))
+      ) {
         matched = {
           severity: "alta",
           reason: `coincidencia directa con alergia declarada (${allergy})`,

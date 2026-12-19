@@ -336,6 +336,10 @@ export function getSnapshotLabel(drugEn: string): SingleIngredientLabel | null {
   return SNAPSHOT_DRUGS[key] ?? null;
 }
 
+const OPENFDA_CACHE_MAX = 60;
+const OPENFDA_CACHE_TTL_MS = 30 * 60_000;
+const openFdaLabelCache = new Map<string, { label: SingleIngredientLabel | null; expiresAt: number }>();
+
 export async function lookupOpenFdaLabel(
   drugEn: string,
   options?: LookupOptions,
@@ -349,6 +353,13 @@ export async function lookupOpenFdaLabel(
     const snap = getSnapshotLabel(normalized);
     return snap
       ? { status: "found", label: snap, sourceMode: "openfda_verified_snapshot" }
+      : { status: "not_found" };
+  }
+
+  const cached = !options?.fetchImpl ? openFdaLabelCache.get(normalized) : undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.label
+      ? { status: "found", label: cached.label, sourceMode: "openfda_live" }
       : { status: "not_found" };
   }
 
@@ -391,6 +402,16 @@ export async function lookupOpenFdaLabel(
       const payload = (await response.json()) as { results?: RawOpenFdaApiItem[] };
       const picked = selectSingleIngredientLabel(payload.results ?? [], normalized);
       if (picked) {
+        if (!options?.fetchImpl) {
+          if (openFdaLabelCache.size >= OPENFDA_CACHE_MAX) {
+            const oldest = openFdaLabelCache.keys().next().value;
+            if (oldest) openFdaLabelCache.delete(oldest);
+          }
+          openFdaLabelCache.set(normalized, {
+            label: picked,
+            expiresAt: Date.now() + OPENFDA_CACHE_TTL_MS,
+          });
+        }
         return {
           status: "found",
           label: picked,

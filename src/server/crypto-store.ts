@@ -77,6 +77,15 @@ export async function deriveStorageKey(dataDir: string): Promise<Buffer> {
     // Generate local key once when env key is absent.
   }
 
+  const isEphemeralServerless =
+    Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) &&
+    !process.env.KAIROS_DATA_DIR;
+  if (isEphemeralServerless) {
+    throw new Error(
+      "KAIROS_ENCRYPTION_KEY (mínimo 32 caracteres) es obligatoria en entorno serverless.",
+    );
+  }
+
   if (process.env.NODE_ENV === "production" && !process.env.KAIROS_DATA_DIR && !warnedEphemeralKey) {
     warnedEphemeralKey = true;
     console.warn(

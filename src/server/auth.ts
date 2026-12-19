@@ -154,8 +154,11 @@ export async function revokeSessionToken(token: string | undefined): Promise<voi
 }
 
 export function isHttpsRequest(request: Request): boolean {
-  const forwarded = request.headers.get("x-forwarded-proto");
-  if (forwarded) return forwarded.split(",")[0]?.trim() === "https";
+  const trustProxy = process.env.TRUST_PROXY === "1" || process.env.VERCEL === "1";
+  if (trustProxy) {
+    const forwarded = request.headers.get("x-forwarded-proto");
+    if (forwarded) return forwarded.split(",")[0]?.trim() === "https";
+  }
   return request.url.startsWith("https://");
 }
 

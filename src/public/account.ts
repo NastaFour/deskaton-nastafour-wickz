@@ -58,6 +58,9 @@ export type FamilyMemoryNote = z.infer<typeof FamilyMemoryNoteSchema>;
 export const ClinicalDocumentCategorySchema = z.enum(["pdf", "image", "text", "document"]);
 export type ClinicalDocumentCategory = z.infer<typeof ClinicalDocumentCategorySchema>;
 
+export const THUMBNAIL_DATA_URL_REGEX =
+  /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+
 export const ClinicalDocumentSchema = z.object({
   id: z.string().min(1).max(120),
   fileName: z.string().min(1).max(180),
@@ -73,7 +76,11 @@ export const ClinicalDocumentSchema = z.object({
   poweredBy: z.enum(["gemini_multimodal", "local_parser"]),
   shieldStatus: z.enum(["CLEAN", "SANITIZED"]),
   plainTextDigest: z.string().max(4000).optional(),
-  thumbnailDataUrl: z.string().max(32_000).optional(),
+  thumbnailDataUrl: z
+    .string()
+    .max(32_000)
+    .regex(THUMBNAIL_DATA_URL_REGEX, "Miniatura de imagen inválida.")
+    .optional(),
   origin: z.enum(["intake", "chat", "expediente"]).optional(),
 });
 export type ClinicalDocument = z.infer<typeof ClinicalDocumentSchema>;

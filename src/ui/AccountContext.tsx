@@ -49,6 +49,8 @@ interface AccountContextValue {
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
   authPromptMessage: string | null;
+  pendingSaveError: string | null;
+  clearPendingSaveError: () => void;
   requestAuthForPlan: (pending: PendingPlanSave, reason?: string) => void;
   workspaceView: "new" | "my_day";
   setWorkspaceView: (view: "new" | "my_day") => void;
@@ -136,6 +138,8 @@ const DEFAULT_CONTEXT: AccountContextValue = {
   authModalOpen: false,
   setAuthModalOpen: () => {},
   authPromptMessage: null,
+  pendingSaveError: null,
+  clearPendingSaveError: () => {},
   requestAuthForPlan: () => {},
   workspaceView: "new",
   setWorkspaceView: () => {},
@@ -185,19 +189,26 @@ async function parseJsonOrThrow<T>(response: Response): Promise<T> {
 export function AccountProvider({
   children,
   initialState,
+  ssrFailed = false,
 }: {
   children: ReactNode;
   initialState?: AccountStateResponse;
+  ssrFailed?: boolean;
 }) {
-  const hasServerState = initialState !== undefined;
+  const hasServerState = initialState !== undefined && !ssrFailed;
   const [state, setState] = useState<AccountStateResponse>(initialState ?? INITIAL_ACCOUNT_STATE);
   const [isLoading, setIsLoading] = useState(!hasServerState);
   const [authModalOpen, setAuthModalOpenRaw] = useState(false);
   const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(null);
+  const [pendingSaveError, setPendingSaveError] = useState<string | null>(null);
   const [workspaceView, setWorkspaceView] = useState<"new" | "my_day">(
     initialState?.authenticated && initialState.plans.length > 0 ? "my_day" : "new",
   );
   const pendingPlanRef = useRef<PendingPlanSave | null>(null);
+
+  const clearPendingSaveError = useCallback(() => {
+    setPendingSaveError(null);
+  }, []);
 
   const setAuthModalOpen = useCallback((open: boolean) => {
     setAuthModalOpenRaw(open);
@@ -281,18 +292,22 @@ export function AccountProvider({
             pending.clinicalDocuments,
             pending.savedPlanId,
           );
+          pendingPlanRef.current = null;
+          setPendingSaveError(null);
           setWorkspaceView("my_day");
         } catch {
+          pendingPlanRef.current = pending;
           setState(next);
           setWorkspaceView("new");
           setAuthModalOpenRaw(false);
-          setAuthPromptMessage(
+          setPendingSaveError(
             "Tu sesión inició, pero no se pudo guardar el horario automáticamente. Usa 'Ver en Mi Día' para reintentar.",
           );
           return next;
         }
       } else {
         setState(next);
+        setPendingSaveError(null);
         if (next.authenticated && next.plans.length > 0) {
           setWorkspaceView("my_day");
         }
@@ -340,6 +355,7 @@ export function AccountProvider({
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     pendingPlanRef.current = null;
     setAuthPromptMessage(null);
+    setPendingSaveError(null);
     setState(INITIAL_ACCOUNT_STATE);
     setWorkspaceView("new");
   }, []);
@@ -661,6 +677,8 @@ export function AccountProvider({
       authModalOpen,
       setAuthModalOpen,
       authPromptMessage,
+      pendingSaveError,
+      clearPendingSaveError,
       requestAuthForPlan,
       workspaceView,
       setWorkspaceView,
@@ -694,6 +712,8 @@ export function AccountProvider({
       authModalOpen,
       setAuthModalOpen,
       authPromptMessage,
+      pendingSaveError,
+      clearPendingSaveError,
       requestAuthForPlan,
       workspaceView,
       loginDemo,

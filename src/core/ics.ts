@@ -108,16 +108,18 @@ export function generateCarePlanIcs(
       ? Math.round(options.leadMinutes)
       : 10;
   const includeExactAlarm = options?.includeExactAlarm === true;
-  const timeZone =
+  const rawTimeZone =
     options?.timeZone?.trim() ||
     (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "") ||
     "UTC";
+  const timeZone = /^[A-Za-z0-9_+\-/]{1,64}$/.test(rawTimeZone) ? rawTimeZone : "UTC";
   const dtStamp = formatUtcStamp(new Date(plan.generatedAt || startDate.toISOString()));
+  const safePatientId = plan.patient.id.replace(/[^A-Za-z0-9._-]/g, "");
 
   const rawLines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Kairos//Plan de Medicacion Familiar//ES",
+    `PRODID:-//${PRODUCT_NAME}//Plan de Medicacion Familiar//ES`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeIcsText(`${PRODUCT_NAME} — ${plan.patient.name}`)}`,
@@ -125,6 +127,7 @@ export function generateCarePlanIcs(
   ];
 
   for (const dose of plan.schedule) {
+    const safeDoseId = dose.id.replace(/[^A-Za-z0-9._-]/g, "");
     const medSummaryList = dose.medications.map((m) => `${m.name} ${m.dosage}`).join(", ");
     const medDetails = dose.medications
       .map((m) => `- ${m.name} (${m.dosage}): ${m.instruction}`)
@@ -141,10 +144,10 @@ export function generateCarePlanIcs(
 
     rawLines.push(
       "BEGIN:VEVENT",
-      `UID:kairos-${plan.patient.id}-${dose.id}@kairos.app`,
+      `UID:kairos-${safePatientId}-${safeDoseId}@kairos.app`,
       `DTSTAMP:${dtStamp}`,
-      `DTSTART;TZID=${escapeIcsText(timeZone)}:${formatLocalDateTime(startDate, dose.time, 0)}`,
-      `DTEND;TZID=${escapeIcsText(timeZone)}:${formatLocalDateTime(startDate, dose.time, 15)}`,
+      `DTSTART;TZID=${timeZone}:${formatLocalDateTime(startDate, dose.time, 0)}`,
+      `DTEND;TZID=${timeZone}:${formatLocalDateTime(startDate, dose.time, 15)}`,
       rrule,
       `SUMMARY:${escapeIcsText(`${PRODUCT_NAME} · ${BLOCK_LABELS[dose.block]}: ${medSummaryList}`)}`,
       `DESCRIPTION:${escapeIcsText(description)}`,

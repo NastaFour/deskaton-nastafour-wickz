@@ -24,10 +24,12 @@ import {
 import { fileCareStore, toLocalDateKey } from "@/server/care-store";
 import { ClinicalDocumentError, processClinicalDocument } from "@/server/clinical-documents";
 import { resolveRequestGeminiApiKey, resolveRequestGeminiModel } from "@/server/gemini-client";
-import { guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+import { checkContentLengthLimit, guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
 
 export const runtime = "nodejs";
 export const maxDuration = 45;
+
+const MAX_CHAT_BODY_BYTES = 15 * 1024 * 1024;
 
 const ChatRolloverBodySchema = z.object({
   action: z.literal("rollover"),
@@ -54,6 +56,8 @@ const ChatDeleteBodySchema = z.object({
 export async function POST(request: Request) {
   const blocked = guardApiMutation(request, "ai");
   if (blocked) return blocked;
+  const tooLarge = checkContentLengthLimit(request, MAX_CHAT_BODY_BYTES);
+  if (tooLarge) return tooLarge;
 
   try {
     const raw = await request.json();
@@ -122,6 +126,10 @@ export async function POST(request: Request) {
         ? accountState.plans.find((p) => p.id === parsed.data.savedPlanId)
         : accountState?.plans.find((p) => p.id === accountState?.activePlanId) ??
           accountState?.plans[0];
+
+    if (accountState && parsed.data.savedPlanId && !targetSaved) {
+      return NextResponse.json({ error: "Perfil familiar no encontrado." }, { status: 404 });
+    }
 
     const activePlan = targetSaved?.plan ?? parsed.data.plan;
     if (!activePlan) {

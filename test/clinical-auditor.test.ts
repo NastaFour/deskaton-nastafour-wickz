@@ -138,4 +138,37 @@ describe("clinical schedule auditor (Round 1 veto -> Round 2 replan)", () => {
     );
     expect(calciumSlot?.time).toBe("14:00");
   });
+
+  it("separates levothyroxine and omeprazole by >= 4 hours even in demo fixture", () => {
+    const levo: MedicationItem = {
+      id: createDeterministicMedId("levothyroxine", "50 mcg"),
+      brandName: "Eutirox (Levotiroxina)",
+      activeIngredientEs: "Levotiroxina",
+      activeIngredientEn: "levothyroxine",
+      dosage: "50 mcg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "ayunas",
+    };
+    const omep: MedicationItem = {
+      id: createDeterministicMedId("omeprazole", "20 mg"),
+      brandName: "Omeprazol",
+      activeIngredientEs: "Omeprazol",
+      activeIngredientEn: "omeprazole",
+      dosage: "20 mg",
+      frequencyHours: 24,
+      timesPerDay: 1,
+      intakeCondition: "ayunas",
+    };
+    const result = auditAndResolveSchedule([levo, omep], MEALS, [], []);
+    expect(result.wasReplanned).toBe(true);
+    const levoSlot = result.finalSchedule.find((d) =>
+      d.medications.some((m) => m.medicationId === levo.id),
+    );
+    const omepSlot = result.finalSchedule.find((d) =>
+      d.medications.some((m) => m.medicationId === omep.id),
+    );
+    expect(levoSlot?.time).toBe("07:15");
+    expect(omepSlot?.time).not.toBe("07:15");
+  });
 });

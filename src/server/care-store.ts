@@ -420,7 +420,9 @@ async function readDb(): Promise<CareDatabaseFile> {
     const parsed = JSON.parse(legacyRaw) as CareDatabaseFile;
     if (parsed && parsed.version === 1 && parsed.users && parsed.emailIndex) {
       await writeDb(parsed);
-      await fs.unlink(legacyPath).catch(() => undefined);
+      await fs.unlink(legacyPath).catch((err) => {
+        console.warn("[kairos:store] No se pudo eliminar db.json legado:", err instanceof Error ? err.message : String(err));
+      });
       return parsed;
     }
   } catch {
@@ -578,6 +580,32 @@ async function createSeedDemoRecord(): Promise<StoredUserRecord> {
   };
 }
 
+const DUMMY_PASSWORD_HASH = hashPassword("kairosby-timing-equalizer-never-used");
+
+function seedLegacyAllergies(
+  existingAttrs: readonly ClinicalAttribute[],
+  legacyAllergies: readonly string[],
+): ClinicalAttribute[] {
+  const out = [...existingAttrs];
+  const seen = new Set(
+    out.filter((a) => a.category === "allergy").map((a) => a.label.trim().toLowerCase()),
+  );
+  const nowIso = new Date().toISOString();
+  for (const label of legacyAllergies) {
+    const clean = label.trim();
+    if (!clean || seen.has(clean.toLowerCase())) continue;
+    seen.add(clean.toLowerCase());
+    out.push({
+      id: `attr-legacy-${crypto.randomUUID().slice(0, 8)}`,
+      label: clean,
+      category: "allergy",
+      source: "user",
+      updatedAt: nowIso,
+    });
+  }
+  return out;
+}
+
 export const fileCareStore: CareStoreAdapter = {
   registerUser({ email, password, displayName }) {
     return serialize(async () => {
@@ -614,7 +642,9 @@ export const fileCareStore: CareStoreAdapter = {
       const db = await readDb();
       const userId = db.emailIndex[normalizedEmail];
       const record = userId ? db.users[userId] : undefined;
-      if (!record || !verifyPassword(password, record.passwordHash)) {
+      const hashToCheck = record?.passwordHash ?? DUMMY_PASSWORD_HASH;
+      const passwordOk = verifyPassword(password, hashToCheck);
+      if (!record || !passwordOk) {
         throw new Error("Correo o contraseña incorrectos.");
       }
       return toPublicState(record);
@@ -900,6 +930,8 @@ export const fileCareStore: CareStoreAdapter = {
       const db = await readDb();
       const record = db.users[userId];
       if (!record) throw new Error("Sesión no encontrada.");
+      const target = record.plans.find((p) => p.id === savedPlanId);
+      if (!target) throw new Error("Perfil familiar no encontrado.");
       const list = record.contingencyLog[savedPlanId] ?? [];
       record.contingencyLog[savedPlanId] = list.filter((item) => item.id !== decisionId);
       await writeDb(db);
@@ -990,7 +1022,10 @@ export const fileCareStore: CareStoreAdapter = {
       const target = record.plans.find((p) => p.id === savedPlanId);
       if (!target) throw new Error("Perfil familiar no encontrado.");
 
-      const existing = target.plan.patient.clinicalAttributes ?? [];
+      const existing = seedLegacyAllergies(
+        target.plan.patient.clinicalAttributes ?? [],
+        target.plan.patient.allergies,
+      );
       const idx = existing.findIndex((a) => a.id === attribute.id);
       const nextAttrs =
         idx >= 0

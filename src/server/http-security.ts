@@ -17,7 +17,17 @@ const BUCKET_CONFIG: Record<RateLimitBucket, BucketConfig> = {
   account: { limit: 120, windowMs: 60_000 },
 };
 
-const hitStore = new Map<string, number[]>();
+interface RateLimitEntry {
+  ts: number[];
+  expiresAt: number;
+}
+
+const MAX_RATE_LIMIT_KEYS = 10_000;
+const hitStore = new Map<string, RateLimitEntry>();
+
+function shouldTrustProxyHeaders(): boolean {
+  return process.env.TRUST_PROXY === "1" || process.env.VERCEL === "1";
+}
 
 export function evaluateRateLimit(
   key: string,
@@ -26,23 +36,31 @@ export function evaluateRateLimit(
   nowMs = Date.now(),
 ): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
   const cutoff = nowMs - windowMs;
-  const previous = hitStore.get(key) ?? [];
+  const previous = hitStore.get(key)?.ts ?? [];
   const active = previous.filter((ts) => ts > cutoff);
 
   if (active.length >= limit) {
-    hitStore.set(key, active);
+    hitStore.set(key, { ts: active, expiresAt: (active[active.length - 1] ?? nowMs) + windowMs });
     const oldest = active[0] ?? nowMs;
     const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
     return { allowed: false, remaining: 0, retryAfterSeconds };
   }
 
   active.push(nowMs);
-  hitStore.set(key, active);
+  hitStore.delete(key);
+  hitStore.set(key, { ts: active, expiresAt: nowMs + windowMs });
+
   if (hitStore.size > 5000) {
-    for (const [k, list] of hitStore.entries()) {
-      if (list.every((ts) => ts <= cutoff)) hitStore.delete(k);
+    for (const [k, entry] of hitStore.entries()) {
+      if (entry.expiresAt <= nowMs) hitStore.delete(k);
     }
   }
+  while (hitStore.size > MAX_RATE_LIMIT_KEYS) {
+    const oldestKey = hitStore.keys().next().value;
+    if (!oldestKey) break;
+    hitStore.delete(oldestKey);
+  }
+
   return {
     allowed: true,
     remaining: Math.max(0, limit - active.length),
@@ -55,13 +73,22 @@ export function resetRateLimitStore(): void {
 }
 
 function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
+  if (shouldTrustProxyHeaders()) {
+    const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+    if (vercelIp) return vercelIp.slice(0, 64);
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const hops = forwarded
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const rightmost = hops[hops.length - 1];
+      if (rightmost) return rightmost.slice(0, 64);
+    }
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp.slice(0, 64);
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  return realIp ? realIp.slice(0, 64) : "local-client";
+  return "local-client";
 }
 
 export function verifySameOriginCsrf(request: Request): NextResponse | null {
@@ -78,24 +105,26 @@ export function verifySameOriginCsrf(request: Request): NextResponse | null {
     );
   }
 
-  const reqHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
+  const hostHeader = shouldTrustProxyHeaders()
+    ? request.headers.get("x-forwarded-host") || request.headers.get("host") || ""
+    : request.headers.get("host") || "";
+  const reqHost = hostHeader.split(",")[0]?.trim().toLowerCase() ?? "";
 
   const originHeader = request.headers.get("origin")?.trim();
   if (originHeader) {
+    if (!reqHost) {
+      return NextResponse.json(
+        { error: "No se pudo verificar el host de destino." },
+        { status: 403 },
+      );
+    }
     let originHost: string;
     try {
       originHost = new URL(originHeader).host.toLowerCase();
     } catch {
       return NextResponse.json({ error: "Origen de solicitud inválido." }, { status: 403 });
     }
-    if (reqHost && originHost !== reqHost) {
+    if (originHost !== reqHost) {
       return NextResponse.json(
         { error: "Origen no autorizado para modificar datos." },
         { status: 403 },
@@ -104,13 +133,19 @@ export function verifySameOriginCsrf(request: Request): NextResponse | null {
   } else {
     const refererHeader = request.headers.get("referer")?.trim();
     if (refererHeader) {
+      if (!reqHost) {
+        return NextResponse.json(
+          { error: "No se pudo verificar el host de destino." },
+          { status: 403 },
+        );
+      }
       let refererHost: string;
       try {
         refererHost = new URL(refererHeader).host.toLowerCase();
       } catch {
         return NextResponse.json({ error: "Referer de solicitud inválido." }, { status: 403 });
       }
-      if (reqHost && refererHost !== reqHost) {
+      if (refererHost !== reqHost) {
         return NextResponse.json(
           { error: "Origen no autorizado para modificar datos." },
           { status: 403 },
@@ -119,6 +154,22 @@ export function verifySameOriginCsrf(request: Request): NextResponse | null {
     }
   }
 
+  return null;
+}
+
+export function checkContentLengthLimit(
+  request: Request,
+  maxBytes: number,
+): NextResponse | null {
+  const rawLen = request.headers.get("content-length");
+  if (!rawLen) return null;
+  const parsed = Number.parseInt(rawLen, 10);
+  if (Number.isFinite(parsed) && parsed > maxBytes) {
+    return NextResponse.json(
+      { error: "La solicitud excede el tamaño máximo permitido." },
+      { status: 413 },
+    );
+  }
   return null;
 }
 
@@ -155,7 +206,7 @@ export function guardApiMutation(
 }
 
 const SECRET_LEAK_REGEX =
-  /(?:AIza[0-9A-Za-z_-]{10,}|Bearer\s+[A-Za-z0-9._-]+|x-gemini-api-key|AUTH_SECRET|KAIROS_ENCRYPTION_KEY|GEMINI_API_KEY|UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN|UPSTASH_REDIS_REST_URL|KV_REST_API_URL)/gi;
+  /(?:AIza[0-9A-Za-z_-]{10,}|ya29\.[0-9A-Za-z_-]{10,}|sk-[0-9A-Za-z_-]{10,}|ghp_[0-9A-Za-z]{10,}|AQ\.[0-9A-Za-z_-]{10,}|Bearer\s+[A-Za-z0-9._-]+|x-gemini-api-key|AUTH_SECRET|KAIROS_ENCRYPTION_KEY|GEMINI_API_KEY|UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN|UPSTASH_REDIS_REST_URL|KV_REST_API_URL)/gi;
 
 export function sanitizeErrorMessage(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";

@@ -136,6 +136,11 @@ export function WeeklyVisitNotePdf({
                 {med.timesPerDay === 0 ? "Solo si se necesita" : `${med.timesPerDay} vez/veces al día`}
               </Text>
             ))}
+            {plan.medications.length > 6 && (
+              <Text style={{ fontSize: compact ? 8.5 : 9.5, color: "#444444" }}>
+                + {plan.medications.length - 6} medicamento(s) adicional(es) en el plan completo.
+              </Text>
+            )}
           </View>
         )}
 

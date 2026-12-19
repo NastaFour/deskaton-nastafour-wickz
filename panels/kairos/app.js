@@ -578,10 +578,15 @@
     const toggleRemindersBtn = $("btn-toggle-reminders");
     if (toggleRemindersBtn) {
       toggleRemindersBtn.addEventListener("click", async () => {
-        state.remindersEnabled = !state.remindersEnabled;
-        await storageSet(REMINDER_STORAGE_KEY, { enabled: state.remindersEnabled });
-        renderReminderControls();
-        showToast(state.remindersEnabled ? "Recordatorios activados." : "Recordatorios pausados.");
+        const nextEnabled = !state.remindersEnabled;
+        try {
+          await storageSet(REMINDER_STORAGE_KEY, { enabled: nextEnabled });
+          state.remindersEnabled = nextEnabled;
+          renderReminderControls();
+          showToast(state.remindersEnabled ? "Recordatorios activados." : "Recordatorios pausados.");
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "No se pudo guardar la preferencia.");
+        }
       });
     }
 
@@ -635,6 +640,9 @@
         const file = event.target && event.target.files && event.target.files[0];
         if (!file) return;
         try {
+          if (file.size > 2 * 1024 * 1024) {
+            throw new Error("El archivo supera el límite de 2 MB.");
+          }
           await importRawText(file.text());
         } catch (err) {
           showToast(err instanceof Error ? err.message : "Archivo JSON de KairosBy inválido.");

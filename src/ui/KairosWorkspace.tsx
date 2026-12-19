@@ -96,6 +96,8 @@ export function KairosWorkspace() {
     setWorkspaceView,
     savePlan,
     requestAuthForPlan,
+    pendingSaveError,
+    clearPendingSaveError,
   } = useAccount();
 
   const [stage, setStage] = useState<"intake" | "processing" | "result">("intake");
@@ -133,6 +135,8 @@ export function KairosWorkspace() {
   const eventQueueRef = useRef<AgentTraceEvent[]>([]);
   const pendingCompleteRef = useRef<OrchestrateCompleteEvent | null>(null);
   const playbackTimerRef = useRef<number | null>(null);
+  const savedToastTimerRef = useRef<number | null>(null);
+  const planRefSeqRef = useRef(0);
   const sentNotificationsRef = useRef<Set<string>>(new Set());
   const lastClinicalDocsRef = useRef<ClinicalDocument[] | undefined>(undefined);
   const editingSavedPlanIdRef = useRef<string | null>(null);
@@ -181,7 +185,8 @@ export function KairosWorkspace() {
         )
           .then(() => {
             setSavedToast(true);
-            window.setTimeout(() => setSavedToast(false), 3000);
+            if (savedToastTimerRef.current !== null) window.clearTimeout(savedToastTimerRef.current);
+            savedToastTimerRef.current = window.setTimeout(() => setSavedToast(false), 3000);
           })
           .catch((err) => {
             setSaveError(
@@ -220,7 +225,14 @@ export function KairosWorkspace() {
     }
   }, [applyCompleteEvent]);
 
-  useEffect(() => () => clearPlaybackTimer(), []);
+  useEffect(() => {
+    return () => {
+      clearPlaybackTimer();
+      if (savedToastTimerRef.current !== null) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!plan || !planRef) return;
@@ -459,63 +471,63 @@ export function KairosWorkspace() {
     nextMedications: MedicationItem[],
     activeIngredientChanged: boolean,
   ) => {
-    setPlan((prev) => {
-      if (!prev) return prev;
-      const nextAllergyConflicts = checkAllergyConflicts(
-        prev.patient.allergies,
-        nextMedications,
-      );
-      setAllergyConflicts(nextAllergyConflicts);
-      const audit = auditAndResolveSchedule(
-        nextMedications,
-        prev.patient.mealSchedule,
-        prev.interactions,
-        nextAllergyConflicts,
-      );
-      setVetoes(audit.vetoes);
-      const nextPlan: CarePlan = {
-        ...prev,
-        medications: nextMedications,
-        schedule: audit.finalSchedule,
-        prnMedications: audit.prnMedications,
-        generatedAt: new Date().toISOString(),
-      };
-      void getPaperPlanRef(nextPlan).then((nextRef) => setPlanRef(nextRef)).catch(() => undefined);
-      return nextPlan;
-    });
+    if (!plan) return;
+    const nextAllergyConflicts = checkAllergyConflicts(plan.patient.allergies, nextMedications);
+    const audit = auditAndResolveSchedule(
+      nextMedications,
+      plan.patient.mealSchedule,
+      plan.interactions,
+      nextAllergyConflicts,
+    );
+    const nextPlan: CarePlan = {
+      ...plan,
+      medications: nextMedications,
+      schedule: audit.finalSchedule,
+      prnMedications: audit.prnMedications,
+      generatedAt: new Date().toISOString(),
+    };
+    setAllergyConflicts(nextAllergyConflicts);
+    setVetoes(audit.vetoes);
+    setPlan(nextPlan);
+    const seq = ++planRefSeqRef.current;
+    void getPaperPlanRef(nextPlan)
+      .then((nextRef) => {
+        if (planRefSeqRef.current === seq) setPlanRef(nextRef);
+      })
+      .catch(() => undefined);
     if (activeIngredientChanged) {
       setInteractionsStale(true);
     }
   };
 
   const handleMealScheduleChange = (nextMeals: MealSchedule) => {
-    setPlan((prev) => {
-      if (!prev) return prev;
-      const nextAllergyConflicts = checkAllergyConflicts(
-        prev.patient.allergies,
-        prev.medications,
-      );
-      setAllergyConflicts(nextAllergyConflicts);
-      const audit = auditAndResolveSchedule(
-        prev.medications,
-        nextMeals,
-        prev.interactions,
-        nextAllergyConflicts,
-      );
-      setVetoes(audit.vetoes);
-      const nextPlan: CarePlan = {
-        ...prev,
-        patient: {
-          ...prev.patient,
-          mealSchedule: nextMeals,
-        },
-        schedule: audit.finalSchedule,
-        prnMedications: audit.prnMedications,
-        generatedAt: new Date().toISOString(),
-      };
-      void getPaperPlanRef(nextPlan).then((nextRef) => setPlanRef(nextRef)).catch(() => undefined);
-      return nextPlan;
-    });
+    if (!plan) return;
+    const nextAllergyConflicts = checkAllergyConflicts(plan.patient.allergies, plan.medications);
+    const audit = auditAndResolveSchedule(
+      plan.medications,
+      nextMeals,
+      plan.interactions,
+      nextAllergyConflicts,
+    );
+    const nextPlan: CarePlan = {
+      ...plan,
+      patient: {
+        ...plan.patient,
+        mealSchedule: nextMeals,
+      },
+      schedule: audit.finalSchedule,
+      prnMedications: audit.prnMedications,
+      generatedAt: new Date().toISOString(),
+    };
+    setAllergyConflicts(nextAllergyConflicts);
+    setVetoes(audit.vetoes);
+    setPlan(nextPlan);
+    const seq = ++planRefSeqRef.current;
+    void getPaperPlanRef(nextPlan)
+      .then((nextRef) => {
+        if (planRefSeqRef.current === seq) setPlanRef(nextRef);
+      })
+      .catch(() => undefined);
   };
 
   const handleRecheckInteractions = async () => {
@@ -572,7 +584,23 @@ export function KairosWorkspace() {
   };
 
   const accountSwitcher = accountState.authenticated ? (
-    <div className="mx-auto mb-5 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface-card p-1 shadow-[var(--shadow-card)]">
+    <>
+      {pendingSaveError && (
+        <div
+          role="alert"
+          className="mx-auto mb-4 flex max-w-2xl items-center justify-between gap-3 rounded-2xl border border-severity-high/40 bg-severity-high-soft px-4 py-2.5 text-xs font-bold text-severity-high"
+        >
+          <span>{pendingSaveError}</span>
+          <button
+            type="button"
+            onClick={clearPendingSaveError}
+            className="shrink-0 cursor-pointer underline underline-offset-2"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+      <div className="mx-auto mb-5 flex w-fit items-center gap-1 rounded-full border border-border-subtle bg-surface-card p-1 shadow-[var(--shadow-card)]">
       <button
         type="button"
         onClick={() => setWorkspaceView("my_day")}
@@ -603,6 +631,7 @@ export function KairosWorkspace() {
         Crear nuevo horario
       </button>
     </div>
+    </>
   ) : null;
 
   if (isAccountLoading && !accountState.authenticated) {

@@ -5,6 +5,7 @@
  */
 export {
   normalizeIngredientName,
+  stripDiacritics,
   deduplicateMedications,
   createDeterministicPatientId,
   createDeterministicMedId,

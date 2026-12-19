@@ -93,14 +93,20 @@ export function shouldHideApiKeyButton(): boolean {
 
 export function isFatalKeyOrRegionError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  const isQuotaError =
+    msg.includes("quota") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("limit: 0") ||
+    msg.includes("rate limit");
   return (
     msg.includes("api_key_invalid") ||
     msg.includes("api key not valid") ||
     msg.includes("invalid api key") ||
     msg.includes("user location is not supported") ||
     msg.includes("location is not supported") ||
+    msg.includes("country is not supported") ||
     msg.includes("401") ||
-    (msg.includes("403") && !msg.includes("model"))
+    (msg.includes("403") && !msg.includes("model") && !isQuotaError)
   );
 }
 
@@ -127,21 +133,22 @@ export function classifyGeminiFailure(err: unknown, attemptedModel?: string): st
   const msg = raw.toLowerCase();
 
   if (
+    msg.includes("location is not supported") ||
+    msg.includes("user location is not supported") ||
+    msg.includes("country is not supported") ||
+    msg.includes("region is not supported")
+  ) {
+    return "Google Gemini bloqueó la región/país desde donde se realiza la petición.";
+  }
+  if (
     msg.includes("api_key_invalid") ||
     msg.includes("api key not valid") ||
     msg.includes("invalid api key") ||
     msg.includes("401") ||
     msg.includes("permission_denied") ||
-    (msg.includes("403") && !msg.includes("quota"))
+    (msg.includes("403") && !msg.includes("quota") && !msg.includes("limit: 0"))
   ) {
     return "La clave de Gemini no es válida, fue revocada o le falta permiso en Google AI Studio.";
-  }
-  if (
-    msg.includes("location is not supported") ||
-    msg.includes("user location") ||
-    msg.includes("country")
-  ) {
-    return "Google Gemini bloqueó la región/país desde donde se realiza la petición.";
   }
   if (
     msg.includes("quota") ||
@@ -168,7 +175,7 @@ export function classifyGeminiFailure(err: unknown, attemptedModel?: string): st
   }
 
   const sanitized = raw
-    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[redacted]")
+    .replace(/(?:AIza[0-9A-Za-z_-]{10,}|ya29\.[0-9A-Za-z_-]{10,}|sk-[0-9A-Za-z_-]{10,}|Bearer\s+[A-Za-z0-9._-]+|x-gemini-api-key)/gi, "[redacted]")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 140);

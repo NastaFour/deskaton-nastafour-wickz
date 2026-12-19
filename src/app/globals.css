@@ -50,6 +50,7 @@
   --duration-fast: 150ms;
   --duration-base: 250ms;
   --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
 
   --font-display: var(--font-fraunces), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
@@ -149,13 +150,70 @@
   font-variant-numeric: tabular-nums;
 }
 
-.kairos-bw-proof {
-  filter: grayscale(100%) contrast(1.15);
+.kairos-schedule-stage {
   transition: filter var(--duration-fast) var(--ease-out-quint);
 }
 
-.kairos-schedule-stage {
-  transition: filter var(--duration-fast) var(--ease-out-quint);
+/* Desktop-only parallax wings (>=1024px so phones/portrait tablets never download decorative images). */
+@media (min-width: 1024px) {
+  .kairos-wing-hero-left {
+    background-image: url("/art/hero-zone-1.jpg");
+    background-size: cover;
+    background-position: center;
+  }
+  .kairos-wing-hero-right {
+    background-image: url("/art/hero-zone-2.jpg");
+    background-size: cover;
+    background-position: center;
+  }
+  .kairos-wing-story-left {
+    background-image: url("/art/story-zone-1.jpg");
+    background-size: cover;
+    background-position: center;
+  }
+  .kairos-wing-story-right {
+    background-image: url("/art/story-zone-2.jpg");
+    background-size: cover;
+    background-position: center;
+  }
+}
+
+.kairos-paper-wing-shadow {
+  filter: drop-shadow(0 10px 24px oklch(0.22 0.015 60 / 0.14));
+}
+
+.kairos-3d-stage {
+  perspective: 1100px;
+}
+
+.kairos-3d-rig {
+  transform-style: preserve-3d;
+}
+
+@keyframes kairos-voice-bar {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.kairos-voice-bar {
+  animation: kairos-voice-bar 0.78s ease-in-out infinite;
+}
+
+@keyframes kairos-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kairos-orbit-slow {
+  animation: kairos-orbit-spin 64s linear infinite;
 }
 
 .kairos-editorial-grid {

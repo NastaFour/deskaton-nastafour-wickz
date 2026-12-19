@@ -3,11 +3,27 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { scanUntrustedText } from "@/core";
+import { getPaperPlanRef, scanUntrustedText } from "@/core";
 import { CarePlanSchema, ClinicalDocumentSchema } from "@/public";
+import { hasClinicalImperative } from "@/server/alert-writer";
 import { getSessionUserIdFromRequest } from "@/server/auth";
 import { fileCareStore } from "@/server/care-store";
-import { checkRateLimit, guardApiMutation, sanitizeErrorMessage } from "@/server/http-security";
+import {
+  checkContentLengthLimit,
+  checkRateLimit,
+  guardApiMutation,
+  sanitizeErrorMessage,
+} from "@/server/http-security";
+
+const MAX_PLAN_BODY_BYTES = 512 * 1024;
+
+function scanOrThrow(val: string, allowEmpty = false): string {
+  const verdict = scanUntrustedText(val);
+  if (verdict.status === "QUARANTINED" || (!allowEmpty && val.trim().length > 0 && !verdict.sanitizedText)) {
+    throw new Error(verdict.userMessageEs ?? "Prompt-Shield bloqueó contenido sospechoso.");
+  }
+  return verdict.sanitizedText;
+}
 
 const PostPlanBodySchema = z.union([
   z.object({
@@ -40,7 +56,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const blocked = guardApiMutation(request, "account");
+  const blocked = guardApiMutation(request, "account") ?? checkContentLengthLimit(request, MAX_PLAN_BODY_BYTES);
   if (blocked) return blocked;
   const userId = await getSessionUserIdFromRequest(request);
   if (!userId) {
@@ -58,14 +74,6 @@ export async function POST(request: Request) {
     let sanitizedLabel: string | undefined;
 
     if (parsed.data.action !== "select") {
-      const scanOrThrow = (val: string, allowEmpty = false): string => {
-        const verdict = scanUntrustedText(val);
-        if (verdict.status === "QUARANTINED" || (!allowEmpty && val.trim().length > 0 && !verdict.sanitizedText)) {
-          throw new Error(verdict.userMessageEs ?? "Prompt-Shield bloqueó contenido sospechoso.");
-        }
-        return verdict.sanitizedText;
-      };
-
       if (parsed.data.label) {
         sanitizedLabel = scanOrThrow(parsed.data.label);
       }
@@ -82,6 +90,20 @@ export async function POST(request: Request) {
             phone: scanOrThrow(p.patient.emergencyContact.phone),
           },
           ...(p.patient.clinicalHistory ? { clinicalHistory: scanOrThrow(p.patient.clinicalHistory, true) } : {}),
+          mealSchedule: {
+            breakfast: p.patient.mealSchedule.breakfast,
+            lunch: p.patient.mealSchedule.lunch,
+            dinner: p.patient.mealSchedule.dinner,
+            bedtime: p.patient.mealSchedule.bedtime,
+            ...(p.patient.mealSchedule.extraMeals && p.patient.mealSchedule.extraMeals.length > 0
+              ? {
+                  extraMeals: p.patient.mealSchedule.extraMeals.map((meal) => ({
+                    ...meal,
+                    label: scanOrThrow(meal.label),
+                  })),
+                }
+              : {}),
+          },
           allergies: p.patient.allergies.map((a) => scanOrThrow(a)).filter(Boolean),
           ...(p.patient.clinicalAttributes
             ? {
@@ -99,8 +121,56 @@ export async function POST(request: Request) {
           ...m,
           brandName: scanOrThrow(m.brandName),
           activeIngredientEs: scanOrThrow(m.activeIngredientEs),
+          activeIngredientEn: scanOrThrow(m.activeIngredientEn),
           ...(m.notes ? { notes: scanOrThrow(m.notes, true) } : {}),
         })),
+        ...(p.prnMedications
+          ? {
+              prnMedications: p.prnMedications.map((m) => ({
+                ...m,
+                brandName: scanOrThrow(m.brandName),
+                activeIngredientEs: scanOrThrow(m.activeIngredientEs),
+                activeIngredientEn: scanOrThrow(m.activeIngredientEn),
+                ...(m.notes ? { notes: scanOrThrow(m.notes, true) } : {}),
+              })),
+            }
+          : {}),
+        schedule: p.schedule.map((s) => ({
+          ...s,
+          medications: s.medications.map((entry) => ({
+            ...entry,
+            name: scanOrThrow(entry.name),
+            dosage: scanOrThrow(entry.dosage),
+            instruction: scanOrThrow(entry.instruction),
+          })),
+        })),
+        interactions: p.interactions.map((a) => {
+          const safeSummary = scanOrThrow(a.summaryForDoctor);
+          if (hasClinicalImperative(safeSummary)) {
+            throw new Error("Resumen de alerta rechazado por contener una orden médica imperativa.");
+          }
+          return {
+            ...a,
+            drugsInvolved: [scanOrThrow(a.drugsInvolved[0]), scanOrThrow(a.drugsInvolved[1])] as [string, string],
+            summaryForDoctor: safeSummary,
+            ...(a.rawExcerpt ? { rawExcerpt: scanOrThrow(a.rawExcerpt, true) } : {}),
+          };
+        }),
+        ...(p.scheduleVetoes
+          ? {
+              scheduleVetoes: p.scheduleVetoes.map((v) => ({
+                ...v,
+                reason: scanOrThrow(v.reason),
+                resolution: scanOrThrow(v.resolution),
+              })),
+            }
+          : {}),
+        ...(p.unverifiedMedications
+          ? { unverifiedMedications: p.unverifiedMedications.map((m) => scanOrThrow(m)).filter(Boolean) }
+          : {}),
+        ...(p.failedMedications
+          ? { failedMedications: p.failedMedications.map((m) => scanOrThrow(m)).filter(Boolean) }
+          : {}),
       };
 
       if (parsed.data.clinicalDocuments) {
@@ -116,13 +186,16 @@ export async function POST(request: Request) {
       }
     }
 
+    const computedPlanRef =
+      parsed.data.action !== "select" ? await getPaperPlanRef(sanitizedPlan!) : "";
+
     const state =
       parsed.data.action === "select"
         ? await fileCareStore.setActivePlan(userId, parsed.data.savedPlanId)
         : await fileCareStore.savePlanForUser(userId, {
             savedPlanId: parsed.data.savedPlanId,
             plan: sanitizedPlan!,
-            planRef: parsed.data.planRef,
+            planRef: computedPlanRef,
             label: sanitizedLabel,
             setActive: parsed.data.setActive ?? true,
             clinicalDocuments: sanitizedDocs,
@@ -154,14 +227,11 @@ export async function PATCH(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Nombre inválido." }, { status: 400 });
     }
-    const shield = scanUntrustedText(parsed.data.label);
-    if (shield.status === "QUARANTINED") {
-      return NextResponse.json({ error: "Nombre no permitido por seguridad." }, { status: 400 });
-    }
+    const safeLabel = scanOrThrow(parsed.data.label);
     const state = await fileCareStore.renamePlan(
       userId,
       parsed.data.savedPlanId,
-      shield.sanitizedText || parsed.data.label,
+      safeLabel,
     );
     return NextResponse.json(state, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (err) {

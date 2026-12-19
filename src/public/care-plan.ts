@@ -31,11 +31,19 @@ export const DataSourceModeSchema = z.enum([
 ]);
 export type DataSourceMode = z.infer<typeof DataSourceModeSchema>;
 
+export const ExtraMealSchema = z.object({
+  id: z.string().trim().min(1).max(60),
+  label: z.string().trim().min(1).max(60),
+  time: z.string().regex(TIME_HHMM_REGEX, "Hora inválida (HH:MM)"),
+});
+export type ExtraMeal = z.infer<typeof ExtraMealSchema>;
+
 export const MealScheduleSchema = z.object({
   breakfast: z.string().regex(TIME_HHMM_REGEX, "Hora inválida (HH:MM)"),
   lunch: z.string().regex(TIME_HHMM_REGEX, "Hora inválida (HH:MM)"),
   dinner: z.string().regex(TIME_HHMM_REGEX, "Hora inválida (HH:MM)"),
   bedtime: z.string().regex(TIME_HHMM_REGEX, "Hora inválida (HH:MM)"),
+  extraMeals: z.array(ExtraMealSchema).max(6).optional(),
 });
 export type MealSchedule = z.infer<typeof MealScheduleSchema>;
 
@@ -111,6 +119,21 @@ export const PatientProfileSchema = z.object({
 });
 export type PatientProfile = z.infer<typeof PatientProfileSchema>;
 
+const ALLOWED_SOURCE_URL_HOSTS = new Set([
+  "api.fda.gov",
+  "dailymed.nlm.nih.gov",
+  "www.accessdata.fda.gov",
+]);
+
+function isTrustedFdaSourceUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" && ALLOWED_SOURCE_URL_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export const MedicationItemSchema = z.object({
   id: z.string().trim().min(1).max(100),
   brandName: z.string().trim().min(1).max(120),
@@ -125,17 +148,20 @@ export const MedicationItemSchema = z.object({
   needsReview: z.boolean().optional(),
   durationDays: z.number().int().min(1).max(365).nullable().optional(),
   preferredTimes: z.array(z.string().regex(TIME_HHMM_REGEX)).max(6).optional(),
-  sourceImageIndices: z.array(z.number().int().min(0)).optional(),
-  pharmClassEpc: z.array(z.string()).optional(),
+  sourceImageIndices: z.array(z.number().int().min(0).max(20)).max(20).optional(),
+  pharmClassEpc: z.array(z.string().max(120)).max(30).optional(),
 });
 export type MedicationItem = z.infer<typeof MedicationItemSchema>;
 
 export const InteractionAlertSchema = z.object({
   id: z.string().trim().min(1).max(120),
-  drugsInvolved: z.tuple([z.string().min(1), z.string().min(1)]),
+  drugsInvolved: z.tuple([z.string().min(1).max(120), z.string().min(1).max(120)]),
   severity: AlertSeveritySchema,
   summaryForDoctor: z.string().trim().min(1).max(800),
-  sourceUrl: z.url(),
+  sourceUrl: z
+    .url()
+    .max(500)
+    .refine(isTrustedFdaSourceUrl, "URL de fuente no permitida; usa etiquetas oficiales FDA/DailyMed."),
   rawExcerpt: z.string().max(1200).optional(),
   setId: z.string().max(100).optional(),
   matchedBy: z.enum(["generic_name", "pharm_class", "warning_text"]).optional(),
@@ -144,10 +170,10 @@ export const InteractionAlertSchema = z.object({
 export type InteractionAlert = z.infer<typeof InteractionAlertSchema>;
 
 export const ScheduledMedicationEntrySchema = z.object({
-  medicationId: z.string().min(1),
-  name: z.string().min(1),
-  dosage: z.string().min(1),
-  instruction: z.string().min(1),
+  medicationId: z.string().min(1).max(100),
+  name: z.string().min(1).max(120),
+  dosage: z.string().min(1).max(60),
+  instruction: z.string().min(1).max(240),
 });
 export type ScheduledMedicationEntry = z.infer<typeof ScheduledMedicationEntrySchema>;
 
@@ -155,7 +181,7 @@ export const ScheduledDoseSchema = z.object({
   id: z.string().trim().min(1).max(80),
   time: z.string().regex(TIME_HHMM_REGEX),
   block: DoseBlockSchema,
-  medications: z.array(ScheduledMedicationEntrySchema).min(1),
+  medications: z.array(ScheduledMedicationEntrySchema).min(1).max(20),
   takenToday: z.boolean().optional(),
 });
 export type ScheduledDose = z.infer<typeof ScheduledDoseSchema>;
@@ -183,14 +209,14 @@ export type ScheduleVetoSummary = z.infer<typeof ScheduleVetoSummarySchema>;
 
 export const CarePlanSchema = z.object({
   patient: PatientProfileSchema,
-  medications: z.array(MedicationItemSchema).min(1),
-  interactions: z.array(InteractionAlertSchema),
-  schedule: z.array(ScheduledDoseSchema),
-  prnMedications: z.array(MedicationItemSchema).optional(),
-  unverifiedMedications: z.array(z.string()).optional(),
-  failedMedications: z.array(z.string()).optional(),
-  scheduleVetoes: z.array(ScheduleVetoSummarySchema).optional(),
-  disclaimer: z.string().min(1).default(CLINICAL_DISCLAIMER),
+  medications: z.array(MedicationItemSchema).min(1).max(30),
+  interactions: z.array(InteractionAlertSchema).max(60),
+  schedule: z.array(ScheduledDoseSchema).max(200),
+  prnMedications: z.array(MedicationItemSchema).max(20).optional(),
+  unverifiedMedications: z.array(z.string().max(160)).max(30).optional(),
+  failedMedications: z.array(z.string().max(160)).max(30).optional(),
+  scheduleVetoes: z.array(ScheduleVetoSummarySchema).max(30).optional(),
+  disclaimer: z.string().min(1).max(600).default(CLINICAL_DISCLAIMER),
   generatedAt: z.iso.datetime(),
 });
 export type CarePlan = z.infer<typeof CarePlanSchema>;

@@ -16,6 +16,7 @@ import {
   type MedicationItem,
 } from "@/public";
 import { cn } from "./cn";
+import { ExtraMealsEditor } from "./ExtraMealsEditor";
 import { BLOCK_STYLES, BlockCircadianIcon, IntakeBadgeIcon } from "./icons";
 import type { PreparedPhoto } from "./image-compress";
 import { LowConfidenceBanner } from "./LowConfidenceBanner";
@@ -153,33 +154,39 @@ export function CarePlanPreview({
         </div>
 
         {showMealEditor && (
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-border-subtle bg-surface-elevated/70 p-4 sm:grid-cols-4">
-            {(
-              [
-                { key: "breakfast", label: "Desayuno" },
-                { key: "lunch", label: "Comida" },
-                { key: "dinner", label: "Cena" },
-                { key: "bedtime", label: "Dormir" },
-              ] as const
-            ).map((item) => (
-              <div key={item.key} className="flex flex-col gap-1">
-                <label htmlFor={`quick-${item.key}`} className="text-xs font-bold text-fg-secondary">
-                  {item.label}
-                </label>
-                <input
-                  id={`quick-${item.key}`}
-                  type="time"
-                  value={plan.patient.mealSchedule[item.key]}
-                  onChange={(e) =>
-                    onMealScheduleChange({
-                      ...plan.patient.mealSchedule,
-                      [item.key]: e.target.value,
-                    })
-                  }
-                  className="kairos-tabular min-h-10 rounded-lg border border-border-strong bg-surface-card px-3 text-sm font-bold text-fg-primary"
-                />
-              </div>
-            ))}
+          <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-elevated/70 p-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {(
+                [
+                  { key: "breakfast", label: "Desayuno" },
+                  { key: "lunch", label: "Almuerzo" },
+                  { key: "dinner", label: "Cena" },
+                  { key: "bedtime", label: "Dormir" },
+                ] as const
+              ).map((item) => (
+                <div key={item.key} className="flex flex-col gap-1">
+                  <label htmlFor={`quick-${item.key}`} className="text-xs font-bold text-fg-secondary">
+                    {item.label}
+                  </label>
+                  <input
+                    id={`quick-${item.key}`}
+                    type="time"
+                    value={plan.patient.mealSchedule[item.key]}
+                    onChange={(e) =>
+                      onMealScheduleChange({
+                        ...plan.patient.mealSchedule,
+                        [item.key]: e.target.value,
+                      })
+                    }
+                    className="kairos-tabular min-h-10 rounded-lg border border-border-strong bg-surface-card px-3 text-sm font-bold text-fg-primary"
+                  />
+                </div>
+              ))}
+            </div>
+            <ExtraMealsEditor
+              meals={plan.patient.mealSchedule}
+              onChange={onMealScheduleChange}
+            />
           </div>
         )}
 
@@ -192,6 +199,14 @@ export function CarePlanPreview({
                   ? plan.patient.allergies.join(", ")
                   : "Ninguna reportada"}
               </span>
+              {(plan.patient.mealSchedule.extraMeals?.length ?? 0) > 0 && (
+                <span className="kairos-tabular rounded-lg border border-accent-primary/30 bg-accent-soft/70 px-3 py-1.5 text-xs font-bold text-accent-primary">
+                  Fuera de horario:{" "}
+                  {plan.patient.mealSchedule.extraMeals!
+                    .map((m) => `${m.label} ${m.time}`)
+                    .join(" · ")}
+                </span>
+              )}
             </div>
             <p className="kairos-tabular text-sm font-bold text-fg-primary">
               Emergencia: {plan.patient.emergencyContact.name} ({plan.patient.emergencyContact.relation}) ·{" "}

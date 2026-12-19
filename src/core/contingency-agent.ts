@@ -221,9 +221,15 @@ function evaluateMissedDose(input: ContingencyEvaluationInput): ContingencyDecis
     };
   }
 
-  // Early morning (e.g. 03:29 before 07:15) is still AHEAD today, never 20 hours late!
-  if (nowClockMins < targetClockMins) {
-    const minsRemaining = targetClockMins - nowClockMins;
+  const nowLogical = toLogical(nowClockMins);
+  const targetLogical = toLogical(targetClockMins);
+  // Early morning (e.g. 03:30 before 07:15) is still AHEAD today, whereas 01:00 after 22:00 is 3 h LATE!
+  const isAheadToday =
+    nowClockMins < targetClockMins && !(nowClockMins < 300 && targetClockMins >= 1200);
+  if (isAheadToday || (nowClockMins >= 300 && nowLogical < targetLogical)) {
+    const minsRemaining = isAheadToday
+      ? targetClockMins - nowClockMins
+      : targetLogical - nowLogical;
     const hrs = Math.floor(minsRemaining / 60);
     const mins = minsRemaining % 60;
     const waitLabel = hrs > 0 ? `${hrs} h ${mins} min` : `${mins} min`;
@@ -242,9 +248,7 @@ function evaluateMissedDose(input: ContingencyEvaluationInput): ContingencyDecis
     };
   }
 
-  const nowLogical = toLogical(nowClockMins);
-  const targetLogical = toLogical(targetClockMins);
-  const delayMins = Math.max(0, nowClockMins - targetClockMins);
+  const delayMins = Math.max(0, nowLogical - targetLogical);
 
   const minFreqHours = medsInTarget.reduce((min, m) => {
     const freq = m.frequencyHours ?? 24;
@@ -366,7 +370,7 @@ function evaluateSymptomOrExtra(input: ContingencyEvaluationInput): ContingencyD
   const candidateKey = normalizeIngredientName(
     candidate.activeIngredientEn || candidate.activeIngredientEs || candidate.brandName,
   );
-  const candidateLabel = `${candidate.brandName}${candidate.dosage && candidate.dosage !== "Dosis por confirmar" ? ` ${candidate.dosage}` : ""}`;
+  const candidateLabel = `${candidate.brandName}${candidate.dosage && candidate.dosage !== "por confirmar" && candidate.dosage !== "Dosis por confirmar" ? ` ${candidate.dosage}` : ""}`;
 
   const combinedMeds = [...input.plan.medications, ...candidates];
   const allergyHits = checkAllergyConflicts(input.plan.patient.allergies, candidates);
@@ -602,10 +606,16 @@ export function evaluateContingencyEvent(
       ? input.saveTarget
       : classification.audience;
 
-  // Always avoid treating greetings/brief chatter as a medical symptom.
+  // Always avoid treating greetings/schedule questions as a medical symptom or extra drug.
+  const inputPlain = stripDiacritics(input.userInput).toLowerCase();
+  const isScheduleQuery =
+    /\b(?:que\s+toma\s+sigue|cual\s+(?:es\s+)?(?:la\s+|mi\s+)?(?:proxima|siguiente)\s+toma|a\s+que\s+hora\s+(?:toca|es\s+la\s+toma|me\s+toca|le\s+toca)|que\s+sigue\s+hoy|que\s+falta\s+hoy|horario\s+de\s+hoy)\b/i.test(
+      inputPlain,
+    );
   if (
-    classification.isGreetingOrStatus &&
-    (input.kind === "auto" || (input.kind === "symptom_or_extra" && !input.saveTarget))
+    (classification.isGreetingOrStatus || isScheduleQuery) &&
+    (input.kind === "auto" ||
+      (input.kind === "symptom_or_extra" && (!input.saveTarget || input.saveTarget === "auto")))
   ) {
     return buildConversationReply(input);
   }

@@ -156,4 +156,23 @@ describe("parseMedicationFrequencyInput", () => {
     expect(parseMedicationFrequencyInput("10").ok).toBe(false);
     expect(parseMedicationFrequencyInput("hola").ok).toBe(false);
   });
+
+  it("handles real-world UX phrases: 7am, round-trip labels, combo doses, negated allergies, PRN", () => {
+    expect(parseMedicationFrequencyInput("Cada 10 horas (2 veces al día)").ok).toBe(true);
+
+    const amox = parseSpanishPrescriptionText(
+      "Amoxicilina 500 mg cada 8 horas empezando a las 7am por 7 días. Sin alergias conocidas.",
+    );
+    expect(amox.medications).toHaveLength(1);
+    expect(amox.medications[0]!.preferredTimes?.[0]).toBe("07:00");
+    expect(amox.medications[0]!.durationDays).toBe(7);
+    expect(amox.extractedAllergies).toEqual([]);
+
+    const combo = parseSpanishPrescriptionText("Amoxicilina/clavulanico 875/125 mg cada 12 horas a las 9 y 21 hrs");
+    expect(combo.medications[0]?.dosage).toContain("875/125");
+    expect(combo.medications[0]?.preferredTimes).toEqual(["09:00", "21:00"]);
+
+    const prn = parseSpanishPrescriptionText("Paracetamol 500 mg cuando tenga dolor");
+    expect(prn.medications[0]?.timesPerDay).toBe(0);
+  });
 });

@@ -96,14 +96,34 @@ function cloneSchedule(schedule: ScheduledDose[]): ScheduledDose[] {
   }));
 }
 
+function circularMinuteDistance(aLogical: number, bLogical: number): number {
+  const aClock = ((aLogical % 1440) + 1440) % 1440;
+  const bClock = ((bLogical % 1440) + 1440) % 1440;
+  const diff = Math.abs(aClock - bClock);
+  return Math.min(diff, 1440 - diff);
+}
+
 function upsertEntryAtTime(
   schedule: ScheduledDose[],
   entry: ScheduledMedicationEntry,
   targetLogical: number,
+  incomingCondition?: MedicationItem["intakeCondition"],
+  conditionByMedId?: ReadonlyMap<string, MedicationItem["intakeCondition"]>,
 ): ScheduledDose[] {
   const targetTime = fromLogical(targetLogical);
   const block = blockForLogical(targetLogical);
-  const existing = schedule.find((d) => d.time === targetTime);
+  const existing = schedule.find((d) => {
+    if (d.time !== targetTime) return false;
+    if (!incomingCondition || !conditionByMedId) return true;
+    const slotHasAyunas = d.medications.some((m) => conditionByMedId.get(m.medicationId) === "ayunas");
+    const slotHasFood = d.medications.some(
+      (m) => conditionByMedId.get(m.medicationId) === "con_alimentos",
+    );
+    // Strict clinical separation: never merge fasting doses with food doses at the same slot.
+    if (incomingCondition === "ayunas" && slotHasFood) return false;
+    if (incomingCondition === "con_alimentos" && slotHasAyunas) return false;
+    return true;
+  });
   if (existing) {
     if (!existing.medications.some((m) => m.medicationId === entry.medicationId)) {
       existing.medications.push(entry);
@@ -133,6 +153,7 @@ function moveEntryBetweenSlots(
   fromDoseId: string,
   targetLogical: number,
   annotation: string,
+  conditionByMedId?: ReadonlyMap<string, MedicationItem["intakeCondition"]>,
 ): ScheduledDose[] {
   const next: ScheduledDose[] = [];
   let moved: ScheduledMedicationEntry | null = null;
@@ -156,7 +177,13 @@ function moveEntryBetweenSlots(
   }
 
   if (moved) {
-    upsertEntryAtTime(next, moved, targetLogical);
+    upsertEntryAtTime(
+      next,
+      moved,
+      targetLogical,
+      conditionByMedId?.get(medId),
+      conditionByMedId,
+    );
   }
 
   return next.sort((a, b) => toLogical(parseMinutes(a.time)) - toLogical(parseMinutes(b.time)));
@@ -178,8 +205,10 @@ export function auditAndResolveSchedule(
 
   const medKeyById = new Map<string, string>();
   const medById = new Map<string, MedicationItem>();
+  const conditionByMedId = new Map<string, MedicationItem["intakeCondition"]>();
   for (const med of mutableMeds) {
     medById.set(med.id, med);
+    conditionByMedId.set(med.id, med.intakeCondition);
     medKeyById.set(
       med.id,
       normalizeIngredientName(med.activeIngredientEn || med.activeIngredientEs || med.brandName),
@@ -201,12 +230,12 @@ export function auditAndResolveSchedule(
       for (const entry of dose.medications) {
         const key = medKeyById.get(entry.medicationId) ?? "";
         if (!ABSORPTION_CONFLICTS_WITH_LEVOTHYROXINE.has(key)) continue;
-        if (Math.abs(doseTime - levoTime) < 240) {
+        if (circularMinuteDistance(doseTime, levoTime) < 240) {
           const targetLogical = Math.max(levoTime + 240, lunchLogical - 45);
           const adjustedTime = fromLogical(targetLogical);
           const medName = entry.name;
           vetoes.push({
-            id: `veto-absorption-${entry.medicationId}`,
+            id: `veto-absorption-${entry.medicationId}-${dose.time.replace(":", "")}`,
             rule: "absorption_spacing",
             severity: "alta",
             reason: `Levotiroxina y ${medName} coincidieron a las ${dose.time} (< 4 h de separación puede reducir absorción).`,
@@ -220,7 +249,8 @@ export function auditAndResolveSchedule(
             entry.medicationId,
             dose.id,
             targetLogical,
-            `Separado ≥4 h de Levotiroxina (${fromLogical(targetLogical)} · consultar horario con médico)`,
+            `Separado ≥4 h de Levotiroxina (estómago vacío · consultar horario con médico)`,
+            conditionByMedId,
           );
         }
       }
@@ -239,11 +269,11 @@ export function auditAndResolveSchedule(
       for (const entry of dose.medications) {
         const key = medKeyById.get(entry.medicationId) ?? "";
         if (!CATION_SUPPLEMENTS.has(key)) continue;
-        if (Math.abs(doseTime - qTime) < 180) {
+        if (circularMinuteDistance(doseTime, qTime) < 180) {
           const targetLogical = Math.min(qTime + 240, dinnerLogical);
           const adjustedTime = fromLogical(targetLogical);
           vetoes.push({
-            id: `veto-chelation-${entry.medicationId}`,
+            id: `veto-chelation-${entry.medicationId}-${dose.time.replace(":", "")}`,
             rule: "absorption_spacing",
             severity: "alta",
             reason: `Antibiótico quinolona y ${entry.name} quedaron juntos a las ${dose.time} (riesgo de quelación).`,
@@ -258,6 +288,7 @@ export function auditAndResolveSchedule(
             dose.id,
             targetLogical,
             `Separado de antibiótico por absorción`,
+            conditionByMedId,
           );
         }
       }

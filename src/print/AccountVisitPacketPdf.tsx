@@ -134,6 +134,11 @@ export function AccountVisitPacketPdf({
               {med.frequencyHours ? ` · cada ${med.frequencyHours} h` : ""}
             </Text>
           ))}
+          {plan.medications.length > 7 && (
+            <Text style={{ fontSize: 8.5, color: "#444444" }}>
+              + {plan.medications.length - 7} medicamento(s) adicional(es) en el plan completo.
+            </Text>
+          )}
         </View>
 
         {packet.vetoesSummary.length > 0 && (
@@ -177,7 +182,7 @@ export function AccountVisitPacketPdf({
         </View>
 
         <Text style={{ marginTop: "auto", fontSize: 8.5, color: "#444444" }}>
-          {displayDisclaimer()}
+          {displayDisclaimer(plan.disclaimer)}
         </Text>
       </Page>
     </Document>

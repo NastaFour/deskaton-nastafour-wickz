@@ -278,6 +278,14 @@ export function validateClinicalMagicBytes(
   return { category, normalizedMime };
 }
 
+function isScannableDocxEntry(entryName: string): boolean {
+  return (
+    entryName === "word/document.xml" ||
+    /^word\/(?:header|footer)\d+\.xml$/i.test(entryName) ||
+    entryName === "word/comments.xml"
+  );
+}
+
 function extractDocxPlainText(zipBuffer: Buffer): string {
   // Scan End-of-Central-Directory (EOCD) cleanly without external zip libraries.
   const minOffset = Math.max(0, zipBuffer.length - 65557);
@@ -295,9 +303,13 @@ function extractDocxPlainText(zipBuffer: Buffer): string {
   const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
   const totalEntries = Math.min(zipBuffer.readUInt16LE(eocdOffset + 10), 512);
   let ptr = cdOffset;
+  let totalUncompressedBytes = 0;
+  let seenDocumentXml = false;
+  const textChunks: string[] = [];
 
   for (let idx = 0; idx < totalEntries && ptr >= 0 && ptr + 46 <= zipBuffer.length; idx += 1) {
     if (zipBuffer.readUInt32LE(ptr) !== 0x02014b50) break;
+    const gpbf = zipBuffer.readUInt16LE(ptr + 8);
     const method = zipBuffer.readUInt16LE(ptr + 10);
     const compSize = zipBuffer.readUInt32LE(ptr + 20);
     const uncompSize = zipBuffer.readUInt32LE(ptr + 24);
@@ -309,11 +321,29 @@ function extractDocxPlainText(zipBuffer: Buffer): string {
     const name = zipBuffer.subarray(ptr + 46, ptr + 46 + nameLen).toString("utf8");
     ptr += 46 + nameLen + extraLen + commentLen;
 
-    if (name !== "word/document.xml") continue;
-    if (uncompSize > MAX_DOCX_UNCOMPRESSED_BYTES || compSize > MAX_CLINICAL_FILE_BYTES) {
+    if (!isScannableDocxEntry(name)) continue;
+    if ((gpbf & 0x0008) !== 0) {
+      throw new ClinicalDocumentError("Formato DOCX con descriptor dinámico no permitido.", 400);
+    }
+    if (name === "word/document.xml") {
+      if (seenDocumentXml) {
+        throw new ClinicalDocumentError("DOCX bloqueado por entradas duplicadas.", 400);
+      }
+      seenDocumentXml = true;
+    }
+
+    totalUncompressedBytes += uncompSize;
+    if (
+      uncompSize > MAX_DOCX_UNCOMPRESSED_BYTES ||
+      totalUncompressedBytes > MAX_DOCX_UNCOMPRESSED_BYTES ||
+      compSize > MAX_CLINICAL_FILE_BYTES
+    ) {
       throw new ClinicalDocumentError("El contenido del DOCX supera el límite seguro.", 400);
     }
     if (localHeaderOffset < 0 || localHeaderOffset + 30 > zipBuffer.length) break;
+    if (zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new ClinicalDocumentError("Cabecera local DOCX inválida.", 400);
+    }
     const localNameLen = zipBuffer.readUInt16LE(localHeaderOffset + 26);
     const localExtraLen = zipBuffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
@@ -337,14 +367,19 @@ function extractDocxPlainText(zipBuffer: Buffer): string {
     if (/<!ENTITY|<!DOCTYPE/i.test(xml)) {
       throw new ClinicalDocumentError("DOCX bloqueado por contener definiciones XML externas.", 400);
     }
-    return xml
+    const plain = xml
       .replace(/<\/w:p>/g, "\n")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim();
+    if (plain) textChunks.push(plain);
   }
 
-  throw new ClinicalDocumentError("No se encontró texto legible dentro del documento DOCX.", 400);
+  const combined = textChunks.join("\n").trim();
+  if (!combined) {
+    throw new ClinicalDocumentError("No se encontró texto legible dentro del documento DOCX.", 400);
+  }
+  return combined;
 }
 
 function stripRtfMarkup(raw: string): string {
@@ -413,7 +448,7 @@ export async function processClinicalDocument(
   const sha256Prefix = fullSha256.slice(0, 16);
   const docId = `doc-${crypto.randomUUID().slice(0, 8)}`;
   const uploadedAt = new Date().toISOString();
-  const ext = extractFileExtension(file.fileName);
+  const ext = extractFileExtension(safeFileName);
   const safeOrigin = options?.origin ?? "expediente";
   const safeThumb = sanitizeThumbnailDataUrl(options?.thumbnailDataUrl);
 
@@ -433,6 +468,12 @@ export async function processClinicalDocument(
       throw new ClinicalDocumentError(
         verdict.userMessageEs ??
           "Prompt-Shield bloqueó instrucciones sospechosas dentro del documento.",
+        400,
+      );
+    }
+    if ((ext === ".docx" || ext === ".rtf") && !verdict.sanitizedText.trim()) {
+      throw new ClinicalDocumentError(
+        "El documento no contiene texto legible seguro después del filtro de seguridad.",
         400,
       );
     }
@@ -541,7 +582,14 @@ export async function processClinicalDocument(
       const safeFindings = scanAndAssertSafeList(parsed.keyFindings).slice(0, 12);
       const safeMeds = scanAndAssertSafeList(parsed.detectedMedications).slice(0, 15);
       const safeAttrs = scanAndAssertSafeList(parsed.detectedAttributes).slice(0, 15);
-      const safeSummary = summaryVerdict.sanitizedText || parsed.extractedSummary;
+      const safeWarnings = scanAndAssertSafeList(parsed.warnings).slice(0, 6);
+      const safeSummary = summaryVerdict.sanitizedText.trim();
+      if (!safeSummary) {
+        throw new ClinicalDocumentError(
+          "Prompt-Shield bloqueó el resumen extraído por contener formato no permitido.",
+          400,
+        );
+      }
         const plainTextDigest =
         (digestVerdict?.sanitizedText && digestVerdict.sanitizedText.trim().length > 10
           ? digestVerdict.sanitizedText.trim()
@@ -585,7 +633,7 @@ export async function processClinicalDocument(
       return {
         document: doc,
         extractedPlainText: extractedPlainText || plainTextDigest,
-        warnings: [...warnings, ...parsed.warnings],
+        warnings: [...warnings, ...safeWarnings],
       };
     } catch (err) {
       if (err instanceof ClinicalDocumentError) throw err;

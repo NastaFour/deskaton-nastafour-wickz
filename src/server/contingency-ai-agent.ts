@@ -29,6 +29,7 @@ import {
   getGeminiModel,
   isModelRetryableFallbackError,
 } from "./gemini-client";
+import { normalizeMealSchedule, parseSpanishMealIntents } from "./meal-schedule-helpers";
 
 const CONTINGENCY_TIMEOUT_MS = 18_000;
 
@@ -42,7 +43,7 @@ const CONTINGENCY_STATIC_SYSTEM_INSTRUCTION = [
   "4. NUNCA diagnostiques ni des imperativos médicos ('suspenda', 'deje de tomar', 'aumente', 'reduzca', 'cambie la dosis').",
   "5. NUNCA dupliques dosis si ya pasó el margen seguro hacia la siguiente toma; si se omite por seguridad hoy, llama a mark_dose_skipped_today.",
   "6. Ten MUY en cuenta la hora actual (`ahora`). Por ejemplo, si son las 03:30 AM y la toma es a las 07:15 AM, aún NO está atrasada (falta tiempo).",
-  "7. Si el usuario pide cambiar una hora ('pásala a las 10', 'hoy desayunamos a las 9:30') o precisa una dosis ('el omeprazol es de 20 mg'), EJECUTA las herramientas reales (`reschedule_today`, `update_plan_time`, `update_meal_schedule`, `update_medication_dosage`, `mark_dose_skipped_today`) usando los `doseId` y `medicationId` exactos del JSON.",
+  "7. Si el usuario pide cambiar una hora ('pásala a las 10', 'hoy desayunamos a las 9:30', 'almorzamos a las 2:30') o registrar una comida fuera de horario ('merienda a las 5 pm', 'colación a las 11:00') o precisa una dosis ('el omeprazol es de 20 mg'), EJECUTA las herramientas reales (`reschedule_today`, `update_plan_time`, `update_meal_schedule`, `manage_extra_meal`, `update_medication_dosage`, `mark_dose_skipped_today`) usando los `doseId` y `medicationId` exactos del JSON.",
   "8. Si hay choque con alergias o openFDA (ej. AINE extra con Losartán/Ibuprofeno), pon riskLevel='alto', NO agregues la medicina extra, y redacta `doctorQuestion` iniciando con 'Preguntar al médico: '.",
 ].join("\n");
 
@@ -63,6 +64,7 @@ const GeminiToolCallSchema = z.object({
     "reschedule_today",
     "update_plan_time",
     "update_meal_schedule",
+    "manage_extra_meal",
     "update_medication_dosage",
     "mark_dose_skipped_today",
   ]),
@@ -74,6 +76,9 @@ const GeminiToolCallSchema = z.object({
   lunch: z.string().regex(TIME_HHMM_REGEX).optional(),
   dinner: z.string().regex(TIME_HHMM_REGEX).optional(),
   bedtime: z.string().regex(TIME_HHMM_REGEX).optional(),
+  extraMealAction: z.enum(["add", "remove"]).optional(),
+  extraMealLabel: z.string().min(1).max(60).optional(),
+  extraMealTime: z.string().regex(TIME_HHMM_REGEX).optional(),
   reason: z.string().min(2).max(240),
 });
 
@@ -146,19 +151,44 @@ function tryDeterministicMutationCommands(
     }
   }
 
-  // Example: "hoy desayunamos a las 10:00"
-  const breakfastMatch = plain.match(/desayun(?:o|amos|ar)\s+(?:a\s+las\s+)?([01]?\d|2[0-3])(?::([0-5]\d))?/i);
-  if (breakfastMatch) {
-    const hh = String(Number.parseInt(breakfastMatch[1]!, 10)).padStart(2, "0");
-    const mm = breakfastMatch[2] ?? "00";
-    const nextBreakfast = `${hh}:${mm}`;
-    if (nextBreakfast !== plan.patient.mealSchedule.breakfast) {
-      calls.push({
-        tool: "update_meal_schedule",
-        breakfast: nextBreakfast,
-        reason: `Ajustó horario de desayuno a las ${nextBreakfast}.`,
-      });
-    }
+  const mealIntent = parseSpanishMealIntents(userInput);
+  const coreUpdates = mealIntent.coreUpdates;
+  const changedCore: Partial<typeof coreUpdates> = {};
+  if (coreUpdates.breakfast && coreUpdates.breakfast !== plan.patient.mealSchedule.breakfast) {
+    changedCore.breakfast = coreUpdates.breakfast;
+  }
+  if (coreUpdates.lunch && coreUpdates.lunch !== plan.patient.mealSchedule.lunch) {
+    changedCore.lunch = coreUpdates.lunch;
+  }
+  if (coreUpdates.dinner && coreUpdates.dinner !== plan.patient.mealSchedule.dinner) {
+    changedCore.dinner = coreUpdates.dinner;
+  }
+  if (coreUpdates.bedtime && coreUpdates.bedtime !== plan.patient.mealSchedule.bedtime) {
+    changedCore.bedtime = coreUpdates.bedtime;
+  }
+  if (Object.keys(changedCore).length > 0) {
+    calls.push({
+      tool: "update_meal_schedule",
+      ...changedCore,
+      reason: "Ajustó horarios de comidas indicados por la familia.",
+    });
+  }
+  for (const extra of mealIntent.addExtraMeals) {
+    calls.push({
+      tool: "manage_extra_meal",
+      extraMealAction: "add",
+      extraMealLabel: extra.label,
+      extraMealTime: extra.time,
+      reason: `Registró ${extra.label} a las ${extra.time}.`,
+    });
+  }
+  for (const label of mealIntent.removeExtraMealLabels) {
+    calls.push({
+      tool: "manage_extra_meal",
+      extraMealAction: "remove",
+      extraMealLabel: label,
+      reason: `Eliminó ${label}.`,
+    });
   }
 
   return calls;
@@ -232,12 +262,15 @@ function applyToolCalls(
       executedActions.push(`Actualizó horario base de ${medLabel}: ${oldTime} → ${call.newTimeHHMM}`);
       agentSteps.push(`update_plan_time(${oldTime} → ${call.newTimeHHMM})`);
     } else if (call.tool === "update_meal_schedule") {
-      const nextMeals = {
-        breakfast: call.breakfast ?? workingPlan.patient.mealSchedule.breakfast,
-        lunch: call.lunch ?? workingPlan.patient.mealSchedule.lunch,
-        dinner: call.dinner ?? workingPlan.patient.mealSchedule.dinner,
-        bedtime: call.bedtime ?? workingPlan.patient.mealSchedule.bedtime,
-      };
+      const nextMeals = normalizeMealSchedule(
+        {
+          breakfast: call.breakfast ?? workingPlan.patient.mealSchedule.breakfast,
+          lunch: call.lunch ?? workingPlan.patient.mealSchedule.lunch,
+          dinner: call.dinner ?? workingPlan.patient.mealSchedule.dinner,
+          bedtime: call.bedtime ?? workingPlan.patient.mealSchedule.bedtime,
+        },
+        workingPlan.patient.mealSchedule.extraMeals,
+      );
       const allergyConflicts = checkAllergyConflicts(
         workingPlan.patient.allergies,
         workingPlan.medications,
@@ -257,9 +290,59 @@ function applyToolCalls(
       };
       planChanged = true;
       executedActions.push(
-        `Recalculó todo el horario según comidas (Desayuno ${nextMeals.breakfast})`,
+        `Recalculó todo el horario según comidas (Desayuno ${nextMeals.breakfast}, Almuerzo ${nextMeals.lunch}, Cena ${nextMeals.dinner})`,
       );
-      agentSteps.push(`update_meal_schedule(desayuno=${nextMeals.breakfast})`);
+      agentSteps.push(`update_meal_schedule(desayuno=${nextMeals.breakfast},almuerzo=${nextMeals.lunch})`);
+    } else if (call.tool === "manage_extra_meal" && call.extraMealLabel) {
+      const prevMeals = workingPlan.patient.mealSchedule;
+      const currentExtras = [...(prevMeals.extraMeals ?? [])];
+      const cleanLabel = sanitizeForPromptContext(call.extraMealLabel, 60).trim();
+      if (!cleanLabel) continue;
+      if (call.extraMealAction === "remove") {
+        const nextExtras = currentExtras.filter(
+          (m) => m.label.toLowerCase() !== cleanLabel.toLowerCase(),
+        );
+        if (nextExtras.length === currentExtras.length) continue;
+        workingPlan = {
+          ...workingPlan,
+          patient: {
+            ...workingPlan.patient,
+            mealSchedule: normalizeMealSchedule(prevMeals, nextExtras),
+          },
+          generatedAt: new Date().toISOString(),
+        };
+        planChanged = true;
+        executedActions.push(`Eliminó comida fuera de horario: ${cleanLabel}`);
+        agentSteps.push(`manage_extra_meal(remove:${cleanLabel})`);
+      } else if (call.extraMealTime) {
+        const existing = currentExtras.find(
+          (m) => m.label.toLowerCase() === cleanLabel.toLowerCase(),
+        );
+        if (!existing && currentExtras.length >= 6) continue;
+        const nextExtras = existing
+          ? currentExtras.map((m) =>
+              m.id === existing.id ? { ...m, label: cleanLabel, time: call.extraMealTime! } : m,
+            )
+          : [
+              ...currentExtras,
+              {
+                id: `extra-${Date.now().toString(36)}-${currentExtras.length}`,
+                label: cleanLabel,
+                time: call.extraMealTime,
+              },
+            ];
+        workingPlan = {
+          ...workingPlan,
+          patient: {
+            ...workingPlan.patient,
+            mealSchedule: normalizeMealSchedule(prevMeals, nextExtras),
+          },
+          generatedAt: new Date().toISOString(),
+        };
+        planChanged = true;
+        executedActions.push(`Registró comida fuera de horario: ${cleanLabel} (${call.extraMealTime})`);
+        agentSteps.push(`manage_extra_meal(add:${cleanLabel}=${call.extraMealTime})`);
+      }
     } else if (call.tool === "update_medication_dosage" && call.medicationId && call.newDosage) {
       const targetMed = workingPlan.medications.find((m) => m.id === call.medicationId);
       if (!targetMed) continue;
@@ -377,7 +460,21 @@ export async function runLiveContingencyAgent(input: {
       paciente: {
         nombre: sanitizeForPromptContext(input.plan.patient.name, 120),
         alergias: input.plan.patient.allergies.map((a) => sanitizeForPromptContext(a, 80)),
-        comidas: input.plan.patient.mealSchedule,
+        comidas: {
+          breakfast: input.plan.patient.mealSchedule.breakfast,
+          lunch: input.plan.patient.mealSchedule.lunch,
+          dinner: input.plan.patient.mealSchedule.dinner,
+          bedtime: input.plan.patient.mealSchedule.bedtime,
+          ...(input.plan.patient.mealSchedule.extraMeals?.length
+            ? {
+                comidasFueraDeHorario: input.plan.patient.mealSchedule.extraMeals.map((m) => ({
+                  id: m.id,
+                  nombre: sanitizeForPromptContext(m.label, 60),
+                  hora: m.time,
+                })),
+              }
+            : {}),
+        },
         ...(input.plan.patient.clinicalHistory
           ? { antecedentesClinicos: sanitizeForPromptContext(input.plan.patient.clinicalHistory, 1000) }
           : {}),
@@ -498,7 +595,10 @@ export async function runLiveContingencyAgent(input: {
       mutatedPlan: applied.mutatedPlan,
       skippedDoseIdsToday: applied.skippedDoseIdsToday,
     };
-  } catch {
+  } catch (err) {
+    console.warn("[kairos:contingency-ai] fallback_to_clinical_engine", {
+      reason: err instanceof Error ? err.name : "unknown",
+    });
     const detCalls = tryDeterministicMutationCommands(input.plan, input.userInput);
     const applied = applyToolCalls(input.plan, detCalls);
     return {
@@ -509,7 +609,9 @@ export async function runLiveContingencyAgent(input: {
               executedActions: applied.executedActions,
               agentSteps: ["fallback_clinical_engine", ...applied.agentSteps],
             }
-          : {}),
+          : {
+              agentSteps: ["fallback_clinical_engine"],
+            }),
       },
       mutatedPlan: applied.mutatedPlan,
       skippedDoseIdsToday: applied.skippedDoseIdsToday,

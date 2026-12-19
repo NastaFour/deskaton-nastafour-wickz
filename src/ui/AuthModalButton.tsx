@@ -4,7 +4,7 @@
  */
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { LogIn, LogOut, Sparkles, UserCheck, X } from "lucide-react";
 import { useAccount } from "./AccountContext";
@@ -30,6 +30,8 @@ export function AuthModalButton() {
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -37,11 +39,42 @@ export function AuthModalButton() {
 
   useEffect(() => {
     if (!authModalOpen) return;
+    const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const timer = window.setTimeout(() => {
+      const first = dialogRef.current?.querySelector<HTMLElement>(
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]",
+      );
+      first?.focus();
+    }, 0);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAuthModalOpen(false);
+      if (event.key === "Escape") {
+        setAuthModalOpen(false);
+        return;
+      }
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            "button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]",
+          ),
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+      (prevActive ?? triggerRef.current)?.focus?.();
+    };
   }, [authModalOpen, setAuthModalOpen]);
 
   const handleDemo = async () => {
@@ -115,6 +148,7 @@ export function AuthModalButton() {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => {
           setError(null);
@@ -138,7 +172,10 @@ export function AuthModalButton() {
             }}
             className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-fg-primary/45 p-4 backdrop-blur-xs"
           >
-            <div className="my-auto w-full max-w-md rounded-3xl border border-border-subtle bg-surface-card p-6 text-left shadow-[var(--shadow-elevated)]">
+            <div
+              ref={dialogRef}
+              className="my-auto w-full max-w-md rounded-3xl border border-border-subtle bg-surface-card p-6 text-left shadow-[var(--shadow-elevated)]"
+            >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id="auth-modal-title" className="kairos-display text-2xl font-bold text-fg-primary">
@@ -152,7 +189,7 @@ export function AuthModalButton() {
                 type="button"
                 onClick={() => setAuthModalOpen(false)}
                 aria-label="Cerrar ventana de acceso"
-                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-fg-secondary hover:bg-surface-elevated"
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-secondary hover:bg-surface-elevated"
               >
                 <X className="size-4" />
               </button>

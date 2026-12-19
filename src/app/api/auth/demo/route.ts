@@ -14,7 +14,7 @@ import { fileCareStore } from "@/server/care-store";
 import { guardApiMutation } from "@/server/http-security";
 
 export async function POST(request: Request) {
-  const blocked = guardApiMutation(request, "account");
+  const blocked = guardApiMutation(request, "auth");
   if (blocked) return blocked;
 
   const state = await fileCareStore.getOrCreateDemoUser();

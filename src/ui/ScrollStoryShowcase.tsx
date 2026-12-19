@@ -30,11 +30,7 @@ export function ScrollStoryShowcase() {
       aria-labelledby="story-heading"
       className="scroll-mt-24 border-t border-border-subtle/80"
     >
-      <InteractiveHeroBackdrop
-        leftImageSrc="/art/story-zone-1.jpg"
-        rightImageSrc="/art/story-zone-2.jpg"
-        variant="story"
-      >
+      <InteractiveHeroBackdrop variant="story">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-10 sm:gap-10 sm:px-6 sm:py-14 lg:px-8">
           <div className="mx-auto max-w-xl rounded-2xl bg-surface-canvas/75 px-4 py-2 text-center backdrop-blur-[2px]">
             <h2 id="story-heading" className="kairos-display text-2xl font-bold text-fg-primary sm:text-3xl">
@@ -48,7 +44,13 @@ export function ScrollStoryShowcase() {
       {/* Asymmetric Editorial Bento */}
       <motion.div style={{ y: subtleLift }} className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Bento 1 (Wide 7 cols): Interactive Conflict Separation Preview */}
-        <article className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] sm:p-6 lg:col-span-7">
+        <motion.article
+          initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.18 }}
+          transition={{ duration: 0.42, ease: [0.23, 1, 0.32, 1] }}
+          className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] transition-shadow duration-200 hover:shadow-[var(--shadow-elevated)] sm:p-6 lg:col-span-7"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-primary">
@@ -126,10 +128,16 @@ export function ScrollStoryShowcase() {
               </span>
             </motion.div>
           </div>
-        </article>
+        </motion.article>
 
         {/* Bento 2 (5 cols): Live Notification Mockup + Autonomous User Agents */}
-        <article className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] sm:p-6 lg:col-span-5">
+        <motion.article
+          initial={prefersReduced ? false : { opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.18 }}
+          transition={{ duration: 0.44, delay: 0.06, ease: [0.23, 1, 0.32, 1] }}
+          className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-card p-5 shadow-[var(--shadow-card)] transition-shadow duration-200 hover:shadow-[var(--shadow-elevated)] sm:p-6 lg:col-span-5"
+        >
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-accent-primary">
               Mi Día · Seguimiento activo
@@ -161,10 +169,16 @@ export function ScrollStoryShowcase() {
               </span>
             </div>
           </div>
-        </article>
+        </motion.article>
 
         {/* Bento 3 (Full width compact): Fridge PDF + Deska Offline Panel */}
-        <article className="flex min-w-0 flex-wrap items-center justify-between gap-5 rounded-3xl border border-border-subtle bg-surface-card px-5 py-5 shadow-[var(--shadow-card)] sm:px-6 lg:col-span-12">
+        <motion.article
+          initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.18 }}
+          transition={{ duration: 0.44, delay: 0.1, ease: [0.23, 1, 0.32, 1] }}
+          className="flex min-w-0 flex-wrap items-center justify-between gap-5 rounded-3xl border border-border-subtle bg-surface-card px-5 py-5 shadow-[var(--shadow-card)] transition-shadow duration-200 hover:shadow-[var(--shadow-elevated)] sm:px-6 lg:col-span-12"
+        >
           <div className="min-w-0 max-w-lg">
             <h3 className="kairos-display text-xl font-bold text-fg-primary">
               Listo en papel para el refrigerador y en tu computadora
@@ -175,18 +189,18 @@ export function ScrollStoryShowcase() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex -rotate-2 items-center gap-2 rounded-2xl border border-border-subtle bg-surface-canvas px-4 py-3 text-xs font-bold text-fg-primary shadow-xs">
+            <div className="flex -rotate-2 items-center gap-2 rounded-2xl border border-border-subtle bg-surface-canvas px-4 py-3 text-xs font-bold text-fg-primary shadow-xs transition-transform duration-200 ease-[var(--ease-out)] hover:rotate-0 hover:-translate-y-0.5">
               <span className="flex size-6 items-center justify-center rounded-md border border-fg-primary bg-surface-card text-accent-primary">
                 <Check className="size-4" aria-hidden="true" />
               </span>
               <span>Hoja con casillas Lu–Do</span>
             </div>
-            <div className="flex rotate-1 items-center gap-2 rounded-2xl border border-border-subtle bg-surface-canvas px-4 py-3 text-xs font-bold text-fg-primary shadow-xs">
+            <div className="flex rotate-1 items-center gap-2 rounded-2xl border border-border-subtle bg-surface-canvas px-4 py-3 text-xs font-bold text-fg-primary shadow-xs transition-transform duration-200 ease-[var(--ease-out)] hover:rotate-0 hover:-translate-y-0.5">
               <Laptop className="size-4 text-accent-primary" aria-hidden="true" />
               <span>Panel Deska sin internet</span>
             </div>
           </div>
-        </article>
+        </motion.article>
       </motion.div>
 
       {/* Ultra-Concise Refrigerator Loop Section */}

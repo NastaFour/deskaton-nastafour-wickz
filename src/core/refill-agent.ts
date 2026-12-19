@@ -47,10 +47,14 @@ export function analyzeMedicationInventory(
       (med.timesPerDay > 0 ? med.timesPerDay : 0);
     const pillsRemaining = stock?.pillsRemaining ?? (pillsPerDay > 0 ? pillsPerDay * 30 : 14);
     const daysRemaining =
-      pillsPerDay > 0 ? Math.floor(pillsRemaining / pillsPerDay) : Math.max(14, pillsRemaining);
+      pillsPerDay > 0
+        ? Math.floor(pillsRemaining / pillsPerDay)
+        : pillsRemaining === 0
+          ? 0
+          : Math.max(14, pillsRemaining);
 
     let urgency: RefillUrgency = "ok";
-    if (pillsPerDay > 0 && daysRemaining < 3) {
+    if (pillsRemaining === 0 || (pillsPerDay > 0 && daysRemaining < 3)) {
       urgency = "urgent";
     } else if (pillsPerDay > 0 && daysRemaining <= 7) {
       urgency = "soon";

@@ -10,6 +10,7 @@ import { AuthModalButton } from "@/ui/AuthModalButton";
 import { KairosWordmark } from "@/ui/icons";
 import { InteractiveHeroBackdrop } from "@/ui/InteractiveHeroBackdrop";
 import { KairosWorkspace } from "@/ui/KairosWorkspace";
+import { ScrollProgressBar } from "@/ui/ScrollProgressBar";
 import { ScrollStoryShowcase } from "@/ui/ScrollStoryShowcase";
 
 export default function HomePage() {
@@ -18,14 +19,14 @@ export default function HomePage() {
   return (
     <div className="kairos-editorial-grid min-h-dvh overflow-x-clip bg-surface-canvas text-fg-primary">
       <header className="sticky top-0 z-[var(--z-sticky)] border-b border-border-subtle/70 bg-surface-card/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3.5 lg:px-8">
           <a href="#" className="shrink-0 text-fg-primary">
             <KairosWordmark />
           </a>
 
           <nav
             aria-label="Navegación principal"
-            className="flex flex-wrap items-center justify-end gap-2 text-xs font-bold text-fg-secondary sm:gap-4 sm:text-sm"
+            className="flex flex-nowrap items-center justify-end gap-1.5 text-xs font-bold text-fg-secondary sm:gap-4 sm:text-sm"
           >
             <a href="#como-funciona" className="hidden whitespace-nowrap hover:text-fg-primary sm:inline">
               Cómo funciona
@@ -37,6 +38,7 @@ export default function HomePage() {
             <AuthModalButton />
           </nav>
         </div>
+        <ScrollProgressBar />
       </header>
 
       <main className="flex flex-col gap-12 pb-14">

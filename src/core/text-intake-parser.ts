@@ -4,7 +4,12 @@
  * and optional patient name from pasted WhatsApp messages or dictated notes.
  */
 import type { IntakeCondition, MedicationItem } from "@/public";
-import { createDeterministicMedId, deduplicateMedications, normalizeIngredientName } from "./normalize";
+import {
+  createDeterministicMedId,
+  deduplicateMedications,
+  normalizeIngredientName,
+  stripDiacritics,
+} from "./normalize";
 
 interface KnownMedicationEntry {
   key: string;
@@ -96,10 +101,6 @@ export interface ParsedFreeTextResult {
   warnings: string[];
 }
 
-function stripDiacritics(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -110,12 +111,26 @@ function extractAllergiesFromText(rawText: string): string[] {
   const pattern = /(?:alergi[ao]s?(?:\s+a)?|alergic[oa]\s+a)\s*:?\s*([^\n.;]+)/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(plain)) !== null) {
+    const startIdx = match.index;
+    const prefixBefore = plain.slice(Math.max(0, startIdx - 18), startIdx).toLowerCase();
+    // Ignore negated allergy declarations like "sin alergias conocidas" or "no tiene alergias".
+    if (/\b(?:sin|no(?:\s+tiene|\s+presenta|\s+reporta|\s+refiere)?)\s*$/i.test(prefixBefore)) {
+      continue;
+    }
     const chunk = match[1]?.trim();
     if (!chunk) continue;
+    if (/^(?:no\s+refiere|ningun[ao]?|negad[ao]s?|nada|desconocid[ao]s?|sin\s+datos)\b/i.test(chunk)) {
+      continue;
+    }
     const parts = chunk
       .split(/\s*(?:,|\by\b|\be\b)\s*/i)
       .map((s) => s.trim())
-      .filter((s) => s.length >= 3 && s.length <= 50 && !/\b(toma|desayuno|cada|mg|mcg)\b/i.test(s));
+      .filter(
+        (s) =>
+          s.length >= 3 &&
+          s.length <= 50 &&
+          !/\b(toma|desayuno|cada|mg|mcg|conocid[ao]s?|medicamentos?|ningun[ao]?|no\s+refiere|negad[ao]s?)\b/i.test(s),
+      );
     for (const part of parts) {
       const pretty = part.charAt(0).toUpperCase() + part.slice(1);
       if (!found.some((a) => a.toLowerCase() === pretty.toLowerCase())) {
@@ -175,7 +190,11 @@ function extractPatientName(rawText: string): string | undefined {
 }
 
 function parseFrequency(clausePlain: string): { timesPerDay: number; frequencyHours: number | null } {
-  if (/\b(solo cuando(?: se necesite)?|segun necesidad|si hay dolor|si tiene dolor|si presenta|prn|en caso de)\b/i.test(clausePlain)) {
+  if (
+    /\b(solo cuando(?: se necesite)?|segun necesidad|cuando\s+(?:haya|tenga|presente)|si\s+(?:hay|tiene|presenta|le\s+duele)|prn|en caso de)\b/i.test(
+      clausePlain,
+    )
+  ) {
     return { timesPerDay: 0, frequencyHours: null };
   }
   const everyMatch =
@@ -228,13 +247,13 @@ function extractExplicitTimes(clausePlain: string): string[] {
     .replace(/\b(?:cada|c\/)\s*\d+\s*(?:h|hs|hrs|horas?)\b/gi, " ")
     .replace(/\b(?:por|durante)\s+\d+\s+d[ií]as?\b/gi, " ");
 
-  // Handle time lists like "a las 9 y 21", "empezando a las 7 am", or "desde las 8, 14 y 20".
+  // Handle time lists like "a las 9 y 21", "empezando a las 7am", "9 y 21 hrs", or "desde las 8, 14 y 20".
   const listPattern =
-    /\b(?:(?:empezando|iniciando|desde|a)\s+)?(?:a\s+)?las?\s+((?:2[0-3]|1\d|0?\d)(?::[0-5]\d)?\b(?:\s*(?:am|pm|de la manana|de la tarde|de la noche|hrs?|h))?(?:\s*(?:,|y)\s*(?:2[0-3]|1\d|0?\d)(?::[0-5]\d)?\b(?:\s*(?:am|pm|de la manana|de la tarde|de la noche|hrs?|h))?)*)/gi;
+    /\b(?:(?:empezando|iniciando|desde|a)\s+)?(?:a\s+)?las?\s+((?:2[0-3]|1\d|0?\d)(?::[0-5]\d)?(?:\s*(?:am|pm|de la manana|de la tarde|de la noche|hrs?|h)\b)?(?:\s*(?:,|y)\s*(?:2[0-3]|1\d|0?\d)(?::[0-5]\d)?(?:\s*(?:am|pm|de la manana|de la tarde|de la noche|hrs?|h)\b)?)*)/gi;
   let listMatch: RegExpExecArray | null;
   while ((listMatch = listPattern.exec(cleaned)) !== null) {
     const segment = listMatch[1] ?? "";
-    const itemRegex = /\b(2[0-3]|1\d|0?\d)(?::([0-5]\d))?\b\s*(am|pm|de la manana|de la tarde|de la noche|hrs?|h)?/gi;
+    const itemRegex = /(2[0-3]|1\d|0?\d)(?::([0-5]\d))?\s*(am|pm|de la manana|de la tarde|de la noche|hrs?|h)?\b/gi;
     let itemMatch: RegExpExecArray | null;
     while ((itemMatch = itemRegex.exec(segment)) !== null) {
       const formatted = formatClock(
@@ -246,8 +265,19 @@ function extractExplicitTimes(clausePlain: string): string[] {
     }
   }
 
+  // Handle "9 y 21 hrs" (without "las").
+  const trailingHrsList = /\b((?:2[0-3]|1\d|0?\d)(?:\s*(?:,|y)\s*(?:2[0-3]|1\d|0?\d))+)\s*(?:hrs?|horas?)\b/gi;
+  let hrsMatch: RegExpExecArray | null;
+  while ((hrsMatch = trailingHrsList.exec(cleaned)) !== null) {
+    const nums = (hrsMatch[1] ?? "").match(/\b(?:2[0-3]|1\d|0?\d)\b/g) ?? [];
+    for (const num of nums) {
+      const formatted = formatClock(Number.parseInt(num, 10), 0, "");
+      if (formatted) results.add(formatted);
+    }
+  }
+
   const timePattern =
-    /\b(2[0-3]|1\d|0?\d)(?::([0-5]\d))?\b\s*(am|pm|de la manana|de la tarde|de la noche|hrs?|horas?)\b|\b(2[0-3]|1\d|0?\d):([0-5]\d)\b/gi;
+    /\b(2[0-3]|1\d|0?\d)(?::([0-5]\d))?\s*(am|pm|de la manana|de la tarde|de la noche|hrs?|horas?)\b|\b(2[0-3]|1\d|0?\d):([0-5]\d)\b/gi;
   let match: RegExpExecArray | null;
   while ((match = timePattern.exec(cleaned)) !== null) {
     const rawHour = Number.parseInt(match[1] ?? match[4]!, 10);
@@ -407,10 +437,13 @@ export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextRes
   const extractedAllergies = extractAllergiesFromText(trimmed);
   const inferredPatientName = extractPatientName(trimmed);
 
-  // Split by newlines, semicolons, or commas except when comma separates allergies inside an allergy phrase
-  const clauses = trimmed
-    .replace(/\balergi[ao]s?(?:\s+a)?\s*:?\s*[^\n.;]+/gi, "")
-    .split(/[\n;]+|,(?=\s*(?:[a-záéíóúñ]+\s+\d|y\s+[a-záéíóúñ]+))/i)
+  // Strip allergy clauses cleanly (accent-insensitive) before splitting medication clauses.
+  const withoutAllergies = trimmed.replace(
+    /(?:sin\s+|no\s+(?:tiene|presenta|refiere)\s+)?al[eé]rgi(?:[ao]s?|c[oa])\s*(?:a\s+)?[^;\n.]+/gi,
+    "",
+  );
+  const clauses = withoutAllergies
+    .split(/[\n;+]+|,(?!\s*(?:cada|c\/|en\s+ayunas|con\s+alimentos|antes\s+de|por\s+\d|durante\s+\d|\d+\s*(?:vez|veces|h|hs|hrs|horas?)|y\s+\d))(?=\s*(?:[a-záéíóúñ]+\s+\d|y\s+[a-záéíóúñ]{4,}))/i)
     .flatMap((c) => c.split(/\s+y\s+(?=[a-záéíóúñ]{4,}\s+\d)/i))
     .map((c) => c.trim())
     .filter((c) => c.length >= 3);
@@ -427,11 +460,17 @@ export function parseSpanishPrescriptionText(rawText: string): ParsedFreeTextRes
       continue;
     }
 
-    const doseMatch = clause.match(/\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|g|ml|ui|iu)\b/i);
-    const dosage = doseMatch
-      ? `${doseMatch[1]!.replace(",", ".")} ${doseMatch[2]!.toLowerCase().replace("µg", "mcg").replace("ug", "mcg")}`
-      : "por confirmar";
-    const missingDosage = !doseMatch;
+    const comboDose = clause.match(/\b(\d+\/\d+)\s*(mg|mcg|µg|ug|g|ml)\b/i);
+    const unitDose = clause.match(/\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|g|ml|ui|iu|gotas?)\b/i);
+    const fracDose = clause.match(/(?:^|\s)(½|1\/2|1\/4|3\/4)\s*(tabletas?|pastillas?|c[aá]psulas?|comprimidos?|gotas?)\b/i);
+    const dosage = comboDose
+      ? `${comboDose[1]} ${comboDose[2]!.toLowerCase().replace("µg", "mcg").replace("ug", "mcg")}`
+      : unitDose
+        ? `${unitDose[1]!.replace(",", ".")} ${unitDose[2]!.toLowerCase().replace("µg", "mcg").replace("ug", "mcg")}`
+        : fracDose
+          ? `${fracDose[1] === "½" ? "1/2" : fracDose[1]} ${fracDose[2]!.toLowerCase()}`
+          : "por confirmar";
+    const missingDosage = dosage === "por confirmar";
 
     const explicitTimes = extractExplicitTimes(clausePlain);
     const parsedFreq = parseFrequency(clausePlain);
@@ -516,9 +555,9 @@ export function parseMedicationFrequencyInput(raw: string): ParsedFrequencyInput
   }
 
   const hourlyMatch =
-    plain.match(/^(?:cada|c\/)\s*(\d{1,3})\s*(?:h|hs|hrs|horas?)$/) ??
-    plain.match(/^c\/\s*(\d{1,3})$/) ??
-    plain.match(/^(\d{1,3})\s*(?:h|hs|hrs|horas?)$/);
+    plain.match(/^(?:cada|c\/)\s*(\d{1,3})\s*(?:h|hs|hrs|horas?)(?:\s*\([^)]*\))?$/) ??
+    plain.match(/^c\/\s*(\d{1,3})(?:\s*\([^)]*\))?$/) ??
+    plain.match(/^(\d{1,3})\s*(?:h|hs|hrs|horas?)(?:\s*\([^)]*\))?$/);
   if (hourlyMatch) {
     const hours = Number.parseInt(hourlyMatch[1]!, 10);
     if (!Number.isFinite(hours) || hours < 2 || hours > 24) {

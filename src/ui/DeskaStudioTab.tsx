@@ -65,7 +65,7 @@ export function DeskaStudioTab({ plan, planRef }: DeskaStudioTabProps) {
           {planRef && (
             <span className="kairos-tabular inline-flex items-center gap-1.5 rounded-full border border-accent-primary/30 bg-accent-soft px-3 py-1 text-xs font-bold text-accent-primary">
               <ShieldCheck className="size-3.5" aria-hidden="true" />
-              {planRef}
+              Ref. hoja: {planRef}
             </span>
           )}
         </div>

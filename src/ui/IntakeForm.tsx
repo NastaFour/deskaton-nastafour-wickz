@@ -46,6 +46,7 @@ import {
   type UploadedClinicalFile,
 } from "@/public";
 import { ClinicalAttributesEditor } from "./ClinicalAttributesEditor";
+import { ExtraMealsEditor } from "./ExtraMealsEditor";
 import {
   ClinicalFilesPicker,
   readClinicalFileToUpload,
@@ -92,6 +93,9 @@ interface GuidedMedDraft {
   dosage: string;
   frequencyText: string;
   intakeCondition: IntakeCondition;
+  preferredTimes?: string[];
+  durationDays?: number;
+  notes?: string;
   isCustom: boolean;
   missingDose: boolean;
   suggestedFrequency: boolean;
@@ -434,7 +438,7 @@ export function IntakeForm({
               verdict.sanitizedText,
             );
           const hasExplicitCond =
-            /\b(?:ayunas|antes\s+del\s+desayuno|antes\s+de\s+comer|con\s+alimentos|con\s+comida|con\s+el\s+desayuno|con\s+la\s+comida|con\s+la\s+cena|antes\s+de\s+dormir|al\s+acostarse|por\s+la\s+noche|en\s+la\s+noche|indistinto|con\s+o\s+sin)\b/i.test(
+            /\b(?:ayunas|antes\s+del\s+desayuno|antes\s+de\s+comer|con\s+alimentos|con\s+comida|con\s+el\s+desayuno|con\s+la\s+comida|con\s+el\s+almuerzo|almuerzo|con\s+la\s+cena|antes\s+de\s+dormir|al\s+acostarse|por\s+la\s+noche|en\s+la\s+noche|indistinto|con\s+o\s+sin)\b/i.test(
               verdict.sanitizedText,
             );
 
@@ -448,6 +452,13 @@ export function IntakeForm({
               dosage: med.dosage === "por confirmar" ? "" : med.dosage,
               frequencyText: formatMedicationFrequency(med.timesPerDay, med.frequencyHours),
               intakeCondition: med.intakeCondition,
+              ...(med.preferredTimes && med.preferredTimes.length > 0
+                ? { preferredTimes: [...med.preferredTimes] }
+                : {}),
+              ...(med.durationDays !== undefined && med.durationDays !== null
+                ? { durationDays: med.durationDays }
+                : {}),
+              ...(med.notes ? { notes: med.notes } : {}),
               isCustom: Boolean(med.notes?.startsWith("Medicamento personalizado")),
               missingDose: med.dosage === "por confirmar",
               suggestedFrequency: !hasExplicitFreq,
@@ -551,7 +562,14 @@ export function IntakeForm({
     const medLines = guidedMeds.map((med) => {
       const freqCheck = parseMedicationFrequencyInput(med.frequencyText);
       const freqSummary = freqCheck.ok ? freqCheck.summary : "cada 24 horas";
-      return `Medicamento: ${med.brandName.trim()} ${med.dosage.trim()} ${freqSummary} ${conditionPhrase(med.intakeCondition)}`;
+      const startPart =
+        med.preferredTimes && med.preferredTimes.length > 0
+          ? ` empezando a las ${med.preferredTimes[0]}`
+          : "";
+      const durationPart =
+        med.durationDays && med.durationDays > 0 ? ` por ${med.durationDays} días` : "";
+      const doseText = med.dosage.trim() || "por confirmar";
+      return `Medicamento: ${med.brandName.trim()} ${doseText} ${freqSummary}${startPart}${durationPart} ${conditionPhrase(med.intakeCondition)}`;
     });
     const enrichedText = `Para ${patientName.trim()}:\n${medLines.join("\n")}`;
 
@@ -640,7 +658,7 @@ export function IntakeForm({
             }
           }}
           placeholder="Escribe o dicta las medicinas (o arrastra recetas, PDFs y fotos)...&#10;Ej: Para mi mamá: Omeprazol 20 mg en ayunas, Losartán 50 mg y Metformina 850 mg."
-          className="w-full resize-none bg-transparent text-base leading-relaxed text-fg-primary placeholder:text-fg-muted focus:outline-none"
+          className="min-h-[108px] w-full resize-none bg-transparent text-base leading-relaxed text-fg-primary placeholder:text-fg-muted focus:outline-none sm:min-h-[88px]"
         />
 
         {photoError && (
@@ -737,7 +755,7 @@ export function IntakeForm({
                   setGuidedSubmittedOnce(false);
                 }}
                 aria-label="Cerrar"
-                className="cursor-pointer text-fg-secondary hover:text-fg-primary"
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-elevated hover:text-fg-primary"
               >
                 <X className="size-4" />
               </button>
@@ -816,6 +834,20 @@ export function IntakeForm({
                           placeholder="Ej. 100 mg, 500 mg, 1 tableta"
                           className="min-h-9 rounded-lg border border-border-strong bg-surface-canvas px-2.5 text-xs font-normal text-fg-primary aria-[invalid=true]:border-severity-high"
                         />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateMed({ dosage: "por confirmar", missingDose: false })
+                          }
+                          className={cn(
+                            "w-fit cursor-pointer text-[11px] font-bold underline underline-offset-2",
+                            med.dosage === "por confirmar"
+                              ? "text-accent-primary"
+                              : "text-fg-muted hover:text-fg-primary",
+                          )}
+                        >
+                          No sé la dosis aún
+                        </button>
                       </label>
                     </div>
 
@@ -852,7 +884,7 @@ export function IntakeForm({
 
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold text-fg-secondary">
+                        <label htmlFor={`guided-freq-${med.id}`} className="text-xs font-bold text-fg-secondary">
                           ¿Cada cuántas horas se toma?{" "}
                           <span className="text-severity-high">*</span>
                         </label>
@@ -863,6 +895,7 @@ export function IntakeForm({
                         )}
                       </div>
                       <input
+                        id={`guided-freq-${med.id}`}
                         type="text"
                         value={med.frequencyText}
                         aria-invalid={invalidFreq}
@@ -1124,7 +1157,7 @@ export function IntakeForm({
               {(
                 [
                   { key: "breakfast", label: "Desayuno" },
-                  { key: "lunch", label: "Comida" },
+                  { key: "lunch", label: "Almuerzo" },
                   { key: "dinner", label: "Cena" },
                   { key: "bedtime", label: "Dormir" },
                 ] as const
@@ -1144,6 +1177,12 @@ export function IntakeForm({
                 </label>
               ))}
             </div>
+
+            <ExtraMealsEditor
+              compact
+              meals={mealSchedule}
+              onChange={setMealSchedule}
+            />
 
             <ClinicalAttributesEditor
               compact

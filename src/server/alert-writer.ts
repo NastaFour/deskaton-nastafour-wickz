@@ -6,7 +6,7 @@
 import crypto from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { buildSafeSpanishSummary, type RawInteractionMatch } from "@/core";
+import { buildSafeSpanishSummary, stripDiacritics, type RawInteractionMatch } from "@/core";
 import type { InteractionAlert } from "@/public";
 import {
   buildDocumentCacheKey,
@@ -27,7 +27,37 @@ const ALERT_WRITER_SYSTEM_INSTRUCTION = [
 export const DOCTOR_QUESTION_PREFIX = "Preguntar al médico: ";
 
 export const CLINICAL_IMPERATIVE_REGEX =
-  /\b(suspend[ae]s?|deje de tomar|dejá de tomar|reduzc[ae]|aument[ae]|cambi[ae] la dosis|reemplac[ae]|tome en su lugar)\b/i;
+  /\b(?:suspend(?:a|e|as|an|er|elo|ela|erlo|erla)|dej(?:e|a|á|ar)\s+de\s+tomar|par(?:e|a|á|ar)\s+de\s+tomar|interrump(?:a|e|as|an|ir)|descontinu(?:a|á|e|as|an|ar)|baj(?:a|á|e|ar)\s+(?:la|tu|su)\s+dosis|sub(?:a|í|e|ir)\s+(?:la|tu|su)\s+dosis|disminuy(?:a|e|as|an)|disminuir\s+(?:la|tu|su)\s+dosis|aument(?:a|á|e|as|an|ar)\s+(?:la|tu|su)\s+dosis|reduzc(?:a|as|an)|reducir\s+(?:la|tu|su)\s+dosis|cambi(?:a|á|e|ar)\s+(?:la|tu|su)\s+dosis|cambi(?:a|á|e)\s+a\s+[a-z]|reemplac(?:e|es|en)|reemplazar\s+(?:el|la|tu|su)|tome\s+el\s+doble|tomar\s+el\s+doble|no\s+tome\s+m[aá]s\s+[a-z]|omita\s+el\s+medicamento|tome\s+en\s+su\s+lugar|deber[ií]a\s+(?:suspender|dejar\s+de\s+tomar|cambiar|reducir|aumentar))\b/i;
+
+// Safe negation / physician-subject clauses that explicitly defer decisions to the doctor.
+const SAFE_MEDICAL_CONTEXT_REGEX =
+  /\b(?:no\s+(?:se\s+)?(?:suspend|deje\s+de\s+tomar|pare\s+de\s+tomar|interrump|descontinu|baj|sub|disminuy|aument|reduzc|cambi|omit|tome\s+el\s+doble|reemplac)|preguntar\s+al\s+medico\s*:?|el\s+medico\s+(?:podria|indicara|evaluara|decidira)|consultar?\s+con\s+(?:el|tu|su)\s+medico\s+si)\b/gi;
+
+export function hasClinicalImperative(text: string): boolean {
+  const plain = stripDiacritics(text).toLowerCase().replace(/\s+/g, " ").trim();
+  if (!plain) return false;
+  const clauses = plain.split(/[.!?;]+/);
+  for (const clause of clauses) {
+    const trimmed = clause.trim();
+    if (!trimmed) continue;
+    // Strip safe negations & physician-framed clauses before testing directive verbs.
+    const checkable = trimmed.replace(SAFE_MEDICAL_CONTEXT_REGEX, " __SAFE__ ");
+    if (checkable.includes("__SAFE__")) {
+      const remainder = checkable.replace(/\b(?:si\s+(?:conviene|debe|deberia)\s+[^,]*)/gi, " ");
+      if (!CLINICAL_IMPERATIVE_REGEX.test(remainder)) continue;
+      if (/\bno\s+(?:suspend|deje|reduzc|aument|cambi|interrump|baj|sub|tome\s+el\s+doble)/i.test(trimmed)) {
+        continue;
+      }
+      if (/^preguntar\s+al\s+medico\b/i.test(trimmed) && !/\b(?:suspendelo|deje de tomar|tome el doble|baje la dosis|suba la dosis)\b/i.test(trimmed)) {
+        continue;
+      }
+    }
+    if (CLINICAL_IMPERATIVE_REGEX.test(trimmed)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const AlertRewriteResponseSchema = z.object({
   summaries: z.array(
@@ -51,7 +81,7 @@ export function enforceClinicalPostGuard(
   const fallback = buildSafeSpanishSummary(match);
   const trimmed = candidate?.replace(/\s+/g, " ").trim() ?? "";
 
-  if (!trimmed || CLINICAL_IMPERATIVE_REGEX.test(trimmed)) {
+  if (!trimmed || hasClinicalImperative(trimmed)) {
     return { summary: fallback, guardTriggered: true };
   }
 

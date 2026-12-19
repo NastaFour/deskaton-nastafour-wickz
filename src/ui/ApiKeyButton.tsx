@@ -26,6 +26,8 @@ export function ApiKeyButton() {
   const [reveal, setReveal] = useState(false);
   const [checking, setChecking] = useState(false);
   const probingRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState<GeminiConnectionStatus>({
     checked: false,
     connected: false,
@@ -58,6 +60,27 @@ export function ApiKeyButton() {
       window.removeEventListener("kairos:open-api-key-modal", openListener);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [open]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -122,8 +145,9 @@ export function ApiKeyButton() {
   const modelOptions = status.availableModels ?? [];
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((p) => !p)}
         aria-expanded={open}
@@ -135,7 +159,7 @@ export function ApiKeyButton() {
               : "Conectar clave Gemini (opcional)"
         }
         className={cn(
-          "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors",
+          "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-colors sm:px-3",
           isActive
             ? "border-status-verified/40 bg-status-verified-soft text-status-verified"
             : hasError
@@ -152,8 +176,11 @@ export function ApiKeyButton() {
         ) : (
           <KeyRound className="size-3.5" aria-hidden="true" />
         )}
-        <span>
+        <span className="hidden sm:inline">
           {isActive ? `Gemini · ${status.model}` : hasError ? "Revisar clave" : "Clave Gemini"}
+        </span>
+        <span className="sm:hidden">
+          {isActive ? "Gemini" : hasError ? "Clave!" : "Clave"}
         </span>
       </button>
 
@@ -172,9 +199,12 @@ export function ApiKeyButton() {
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
               aria-label="Cerrar"
-              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-elevated"
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-elevated"
             >
               <X className="size-4" />
             </button>

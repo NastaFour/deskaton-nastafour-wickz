@@ -19790,11 +19790,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "openfda_verified_snapshot",
     "mixed"
   ]);
+  var ExtraMealSchema = external_exports.object({
+    id: external_exports.string().trim().min(1).max(60),
+    label: external_exports.string().trim().min(1).max(60),
+    time: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)")
+  });
   var MealScheduleSchema = external_exports.object({
     breakfast: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)"),
     lunch: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)"),
     dinner: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)"),
-    bedtime: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)")
+    bedtime: external_exports.string().regex(TIME_HHMM_REGEX, "Hora inv\xE1lida (HH:MM)"),
+    extraMeals: external_exports.array(ExtraMealSchema).max(6).optional()
   });
   var EmergencyContactSchema = external_exports.object({
     name: external_exports.string().trim().min(1).max(120),
@@ -19830,6 +19836,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     clinicalHistory: external_exports.string().trim().max(1200).optional(),
     clinicalAttributes: external_exports.array(ClinicalAttributeSchema).max(40).optional()
   });
+  var ALLOWED_SOURCE_URL_HOSTS = /* @__PURE__ */ new Set([
+    "api.fda.gov",
+    "dailymed.nlm.nih.gov",
+    "www.accessdata.fda.gov"
+  ]);
+  function isTrustedFdaSourceUrl(raw) {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === "https:" && ALLOWED_SOURCE_URL_HOSTS.has(parsed.hostname.toLowerCase());
+    } catch {
+      return false;
+    }
+  }
   var MedicationItemSchema = external_exports.object({
     id: external_exports.string().trim().min(1).max(100),
     brandName: external_exports.string().trim().min(1).max(120),
@@ -19844,31 +19863,31 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     needsReview: external_exports.boolean().optional(),
     durationDays: external_exports.number().int().min(1).max(365).nullable().optional(),
     preferredTimes: external_exports.array(external_exports.string().regex(TIME_HHMM_REGEX)).max(6).optional(),
-    sourceImageIndices: external_exports.array(external_exports.number().int().min(0)).optional(),
-    pharmClassEpc: external_exports.array(external_exports.string()).optional()
+    sourceImageIndices: external_exports.array(external_exports.number().int().min(0).max(20)).max(20).optional(),
+    pharmClassEpc: external_exports.array(external_exports.string().max(120)).max(30).optional()
   });
   var InteractionAlertSchema = external_exports.object({
     id: external_exports.string().trim().min(1).max(120),
-    drugsInvolved: external_exports.tuple([external_exports.string().min(1), external_exports.string().min(1)]),
+    drugsInvolved: external_exports.tuple([external_exports.string().min(1).max(120), external_exports.string().min(1).max(120)]),
     severity: AlertSeveritySchema,
     summaryForDoctor: external_exports.string().trim().min(1).max(800),
-    sourceUrl: external_exports.url(),
+    sourceUrl: external_exports.url().max(500).refine(isTrustedFdaSourceUrl, "URL de fuente no permitida; usa etiquetas oficiales FDA/DailyMed."),
     rawExcerpt: external_exports.string().max(1200).optional(),
     setId: external_exports.string().max(100).optional(),
     matchedBy: external_exports.enum(["generic_name", "pharm_class", "warning_text"]).optional(),
     sourceMode: external_exports.enum(["openfda_live", "openfda_verified_snapshot"]).optional()
   });
   var ScheduledMedicationEntrySchema = external_exports.object({
-    medicationId: external_exports.string().min(1),
-    name: external_exports.string().min(1),
-    dosage: external_exports.string().min(1),
-    instruction: external_exports.string().min(1)
+    medicationId: external_exports.string().min(1).max(100),
+    name: external_exports.string().min(1).max(120),
+    dosage: external_exports.string().min(1).max(60),
+    instruction: external_exports.string().min(1).max(240)
   });
   var ScheduledDoseSchema = external_exports.object({
     id: external_exports.string().trim().min(1).max(80),
     time: external_exports.string().regex(TIME_HHMM_REGEX),
     block: DoseBlockSchema,
-    medications: external_exports.array(ScheduledMedicationEntrySchema).min(1),
+    medications: external_exports.array(ScheduledMedicationEntrySchema).min(1).max(20),
     takenToday: external_exports.boolean().optional()
   });
   var ScheduleVetoRuleSchema = external_exports.enum([
@@ -19890,14 +19909,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   });
   var CarePlanSchema = external_exports.object({
     patient: PatientProfileSchema,
-    medications: external_exports.array(MedicationItemSchema).min(1),
-    interactions: external_exports.array(InteractionAlertSchema),
-    schedule: external_exports.array(ScheduledDoseSchema),
-    prnMedications: external_exports.array(MedicationItemSchema).optional(),
-    unverifiedMedications: external_exports.array(external_exports.string()).optional(),
-    failedMedications: external_exports.array(external_exports.string()).optional(),
-    scheduleVetoes: external_exports.array(ScheduleVetoSummarySchema).optional(),
-    disclaimer: external_exports.string().min(1).default(CLINICAL_DISCLAIMER),
+    medications: external_exports.array(MedicationItemSchema).min(1).max(30),
+    interactions: external_exports.array(InteractionAlertSchema).max(60),
+    schedule: external_exports.array(ScheduledDoseSchema).max(200),
+    prnMedications: external_exports.array(MedicationItemSchema).max(20).optional(),
+    unverifiedMedications: external_exports.array(external_exports.string().max(160)).max(30).optional(),
+    failedMedications: external_exports.array(external_exports.string().max(160)).max(30).optional(),
+    scheduleVetoes: external_exports.array(ScheduleVetoSummarySchema).max(30).optional(),
+    disclaimer: external_exports.string().min(1).max(600).default(CLINICAL_DISCLAIMER),
     generatedAt: external_exports.iso.datetime()
   });
   var BLOCK_LABELS = {
@@ -20029,6 +20048,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     doctorRelevant: external_exports.boolean().optional()
   });
   var ClinicalDocumentCategorySchema = external_exports.enum(["pdf", "image", "text", "document"]);
+  var THUMBNAIL_DATA_URL_REGEX = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
   var ClinicalDocumentSchema = external_exports.object({
     id: external_exports.string().min(1).max(120),
     fileName: external_exports.string().min(1).max(180),
@@ -20044,7 +20064,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     poweredBy: external_exports.enum(["gemini_multimodal", "local_parser"]),
     shieldStatus: external_exports.enum(["CLEAN", "SANITIZED"]),
     plainTextDigest: external_exports.string().max(4e3).optional(),
-    thumbnailDataUrl: external_exports.string().max(32e3).optional(),
+    thumbnailDataUrl: external_exports.string().max(32e3).regex(THUMBNAIL_DATA_URL_REGEX, "Miniatura de imagen inv\xE1lida.").optional(),
     origin: external_exports.enum(["intake", "chat", "expediente"]).optional()
   });
   var ChatToolExecutionSchema = external_exports.object({
@@ -20562,8 +20582,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     {
       id: "penicillin-beta-lactam",
       allergyPattern: /\b(penicilina|penicillin|amoxicilina|ampicilina|beta[- ]?lactamic)/i,
-      highRiskDrugs: ["amoxicillin", "ampicillin", "penicillin", "amoxicillin-clavulanate"],
-      cautionDrugs: ["cephalexin", "ceftriaxone", "cefuroxime"],
+      highRiskDrugs: [
+        "amoxicillin",
+        "ampicillin",
+        "penicillin",
+        "amoxicillin-clavulanate",
+        "amoxicillin clavulanate"
+      ],
+      cautionDrugs: ["cephalexin", "ceftriaxone", "cefuroxime", "cefadroxil", "cefdinir", "cefixime"],
       highRiskNote: "pertenece a la familia de penicilinas/betalact\xE1micos",
       cautionNote: "posible sensibilidad cruzada descrita en betalact\xE1micos"
     },
@@ -20598,17 +20624,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       highRiskNote: "coincide con el principio activo reportado como alergia"
     }
   ];
-  function stripDiacritics2(value) {
-    return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  }
   function checkAllergyConflicts(allergies, medications) {
     const cleanedAllergies = allergies.map((a) => a.trim()).filter(Boolean);
     if (cleanedAllergies.length === 0 || medications.length === 0) return [];
     const conflicts = [];
     const seen = /* @__PURE__ */ new Set();
     for (const allergy of cleanedAllergies) {
-      const allergyPlain = stripDiacritics2(allergy).toLowerCase();
+      const allergyPlain = stripDiacritics(allergy).toLowerCase();
+      if (/^(?:no|sin|ningun[ao]?|no\s+refiere|negad[ao])\b/i.test(allergyPlain)) {
+        continue;
+      }
       const allergyKey = normalizeIngredientName(allergyPlain);
+      const escapedKey = allergyKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const directBoundaryRegex = allergyKey.length >= 4 ? new RegExp(`(?:^|\\s|-)${escapedKey}(?:$|\\s|-)`, "i") : null;
       for (const med of medications) {
         const medKey = normalizeIngredientName(
           med.activeIngredientEn || med.activeIngredientEs || med.brandName
@@ -20616,7 +20644,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         if (!medKey) continue;
         const displayMed = med.brandName || med.activeIngredientEs || medKey;
         let matched = null;
-        if (allergyKey && (medKey === allergyKey || medKey.includes(allergyKey))) {
+        if (allergyKey && (medKey === allergyKey || directBoundaryRegex && directBoundaryRegex.test(medKey))) {
           matched = {
             severity: "alta",
             reason: `coincidencia directa con alergia declarada (${allergy})`
@@ -20706,10 +20734,26 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       medications: dose.medications.map((m) => ({ ...m }))
     }));
   }
-  function upsertEntryAtTime(schedule, entry, targetLogical) {
+  function circularMinuteDistance(aLogical, bLogical) {
+    const aClock = (aLogical % 1440 + 1440) % 1440;
+    const bClock = (bLogical % 1440 + 1440) % 1440;
+    const diff = Math.abs(aClock - bClock);
+    return Math.min(diff, 1440 - diff);
+  }
+  function upsertEntryAtTime(schedule, entry, targetLogical, incomingCondition, conditionByMedId) {
     const targetTime = fromLogical(targetLogical);
     const block = blockForLogical(targetLogical);
-    const existing = schedule.find((d) => d.time === targetTime);
+    const existing = schedule.find((d) => {
+      if (d.time !== targetTime) return false;
+      if (!incomingCondition || !conditionByMedId) return true;
+      const slotHasAyunas = d.medications.some((m) => conditionByMedId.get(m.medicationId) === "ayunas");
+      const slotHasFood = d.medications.some(
+        (m) => conditionByMedId.get(m.medicationId) === "con_alimentos"
+      );
+      if (incomingCondition === "ayunas" && slotHasFood) return false;
+      if (incomingCondition === "con_alimentos" && slotHasAyunas) return false;
+      return true;
+    });
     if (existing) {
       if (!existing.medications.some((m) => m.medicationId === entry.medicationId)) {
         existing.medications.push(entry);
@@ -20730,7 +20774,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     });
     return schedule;
   }
-  function moveEntryBetweenSlots(schedule, medId, fromDoseId, targetLogical, annotation) {
+  function moveEntryBetweenSlots(schedule, medId, fromDoseId, targetLogical, annotation, conditionByMedId) {
     const next = [];
     let moved = null;
     for (const dose of schedule) {
@@ -20751,7 +20795,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }
     }
     if (moved) {
-      upsertEntryAtTime(next, moved, targetLogical);
+      upsertEntryAtTime(
+        next,
+        moved,
+        targetLogical,
+        conditionByMedId?.get(medId),
+        conditionByMedId
+      );
     }
     return next.sort((a, b) => toLogical(parseMinutes(a.time)) - toLogical(parseMinutes(b.time)));
   }
@@ -20764,8 +20814,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const checksPassed = [];
     const medKeyById = /* @__PURE__ */ new Map();
     const medById = /* @__PURE__ */ new Map();
+    const conditionByMedId = /* @__PURE__ */ new Map();
     for (const med of mutableMeds) {
       medById.set(med.id, med);
+      conditionByMedId.set(med.id, med.intakeCondition);
       medKeyById.set(
         med.id,
         normalizeIngredientName(med.activeIngredientEn || med.activeIngredientEs || med.brandName)
@@ -20784,12 +20836,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         for (const entry of dose.medications) {
           const key = medKeyById.get(entry.medicationId) ?? "";
           if (!ABSORPTION_CONFLICTS_WITH_LEVOTHYROXINE.has(key)) continue;
-          if (Math.abs(doseTime - levoTime) < 240) {
+          if (circularMinuteDistance(doseTime, levoTime) < 240) {
             const targetLogical = Math.max(levoTime + 240, lunchLogical - 45);
             const adjustedTime = fromLogical(targetLogical);
             const medName = entry.name;
             vetoes.push({
-              id: `veto-absorption-${entry.medicationId}`,
+              id: `veto-absorption-${entry.medicationId}-${dose.time.replace(":", "")}`,
               rule: "absorption_spacing",
               severity: "alta",
               reason: `Levotiroxina y ${medName} coincidieron a las ${dose.time} (< 4 h de separaci\xF3n puede reducir absorci\xF3n).`,
@@ -20803,7 +20855,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               entry.medicationId,
               dose.id,
               targetLogical,
-              `Separado \u22654 h de Levotiroxina (${fromLogical(targetLogical)} \xB7 consultar horario con m\xE9dico)`
+              `Separado \u22654 h de Levotiroxina (est\xF3mago vac\xEDo \xB7 consultar horario con m\xE9dico)`,
+              conditionByMedId
             );
           }
         }
@@ -20820,11 +20873,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         for (const entry of dose.medications) {
           const key = medKeyById.get(entry.medicationId) ?? "";
           if (!CATION_SUPPLEMENTS.has(key)) continue;
-          if (Math.abs(doseTime - qTime) < 180) {
+          if (circularMinuteDistance(doseTime, qTime) < 180) {
             const targetLogical = Math.min(qTime + 240, dinnerLogical);
             const adjustedTime = fromLogical(targetLogical);
             vetoes.push({
-              id: `veto-chelation-${entry.medicationId}`,
+              id: `veto-chelation-${entry.medicationId}-${dose.time.replace(":", "")}`,
               rule: "absorption_spacing",
               severity: "alta",
               reason: `Antibi\xF3tico quinolona y ${entry.name} quedaron juntos a las ${dose.time} (riesgo de quelaci\xF3n).`,
@@ -20838,7 +20891,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               entry.medicationId,
               dose.id,
               targetLogical,
-              `Separado de antibi\xF3tico por absorci\xF3n`
+              `Separado de antibi\xF3tico por absorci\xF3n`,
+              conditionByMedId
             );
           }
         }
@@ -21623,6 +21677,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (!key) return null;
     return SNAPSHOT_DRUGS[key] ?? null;
   }
+  var OPENFDA_CACHE_MAX = 60;
+  var OPENFDA_CACHE_TTL_MS = 30 * 6e4;
+  var openFdaLabelCache = /* @__PURE__ */ new Map();
   async function lookupOpenFdaLabel(drugEn, options) {
     const normalized = normalizeIngredientName(drugEn);
     if (!normalized) {
@@ -21631,6 +21688,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (options?.offlineOnly) {
       const snap = getSnapshotLabel(normalized);
       return snap ? { status: "found", label: snap, sourceMode: "openfda_verified_snapshot" } : { status: "not_found" };
+    }
+    const cached2 = !options?.fetchImpl ? openFdaLabelCache.get(normalized) : void 0;
+    if (cached2 && cached2.expiresAt > Date.now()) {
+      return cached2.label ? { status: "found", label: cached2.label, sourceMode: "openfda_live" } : { status: "not_found" };
     }
     const fetchImpl = options?.fetchImpl ?? fetch;
     const timeoutMs = options?.timeoutMs ?? 6e3;
@@ -21662,6 +21723,16 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const payload = await response.json();
         const picked = selectSingleIngredientLabel(payload.results ?? [], normalized);
         if (picked) {
+          if (!options?.fetchImpl) {
+            if (openFdaLabelCache.size >= OPENFDA_CACHE_MAX) {
+              const oldest = openFdaLabelCache.keys().next().value;
+              if (oldest) openFdaLabelCache.delete(oldest);
+            }
+            openFdaLabelCache.set(normalized, {
+              label: picked,
+              expiresAt: Date.now() + OPENFDA_CACHE_TTL_MS
+            });
+          }
           return {
             status: "found",
             label: picked,
@@ -22031,7 +22102,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     for (const dose of plan.schedule) {
       if (takenMap[dose.id]) continue;
       const doseMinutes = parseMinutes2(dose.time);
-      const doseDate = new Date(
+      let doseDate = new Date(
         now.getFullYear(),
         now.getMonth(),
         now.getDate(),
@@ -22040,6 +22111,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         0,
         0
       );
+      if (doseDate.getTime() < now.getTime() - 12e4 && now.getHours() >= 20 && doseMinutes < 300) {
+        doseDate = new Date(doseDate.getTime() + 864e5);
+      }
       if (pref.leadMinutes > 0) {
         const fireAt = new Date(doseDate.getTime() - pref.leadMinutes * 6e4);
         if (fireAt.getTime() >= now.getTime() - 6e4 && !isWithinQuietHours((doseMinutes - pref.leadMinutes + 1440) % 1440, pref)) {
@@ -22948,14 +23022,31 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       emergencyContact: { ...profile.emergencyContact },
       mealSchedule: { ...profile.mealSchedule }
     };
-    const { schedule, prnMedications } = buildSchedule(medications, patient.mealSchedule);
     const interactionReport = checkInteractionsFromSnapshotSync(medications);
+    const allergyConflicts = checkAllergyConflicts(patient.allergies, medications);
+    const audited = auditAndResolveSchedule(
+      medications,
+      patient.mealSchedule,
+      interactionReport.interactions,
+      allergyConflicts
+    );
     return {
       patient,
       medications,
       interactions: interactionReport.interactions,
-      schedule,
-      prnMedications,
+      schedule: audited.finalSchedule,
+      prnMedications: audited.prnMedications,
+      ...audited.vetoes.length > 0 ? {
+        scheduleVetoes: audited.vetoes.map((v) => ({
+          id: v.id,
+          rule: v.rule,
+          severity: v.severity,
+          reason: v.reason,
+          resolution: v.resolution,
+          ...v.originalTime ? { originalTime: v.originalTime } : {},
+          ...v.adjustedTime ? { adjustedTime: v.adjustedTime } : {}
+        }))
+      } : {},
       unverifiedMedications: interactionReport.unverifiedMedications,
       failedMedications: interactionReport.failedMedications,
       disclaimer: CLINICAL_DISCLAIMER,
